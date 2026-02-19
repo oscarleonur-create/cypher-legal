@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import logging
 import math
 import uuid
@@ -11,7 +12,7 @@ from sqlalchemy.orm import selectinload
 
 from app.core.enums import ExtractionStatus
 from app.exceptions import NotFoundError
-from app.models.contractor import WorkExperience
+from app.models.contractor import Contractor, WorkExperience
 from app.models.document import Document, DocumentVersion
 from app.models.extraction import Extraction, ExtractionField, ExtractionIndex
 from app.schemas.common import PaginatedResponse
@@ -65,7 +66,6 @@ async def update_extraction_result(
     # Save fields
     for field_name, field_value in data.items():
         if isinstance(field_value, (list, dict)):
-            import json
             field_value_str = json.dumps(field_value, ensure_ascii=False)
             field_type = "json"
         elif field_value is None:
@@ -141,52 +141,56 @@ async def build_extraction_index(
     # Index people
     for person in data.get("people", []):
         if person:
-            idx = ExtractionIndex(
-                extraction_id=extraction.id,
-                document_id=document.id,
-                contractor_id=contractor_id,
-                index_type="person",
-                index_value=person,
+            db.add(
+                ExtractionIndex(
+                    extraction_id=extraction.id,
+                    document_id=document.id,
+                    contractor_id=contractor_id,
+                    index_type="person",
+                    index_value=person,
+                )
             )
-            db.add(idx)
 
     # Index organizations
     for org in data.get("organizations", []):
         if org:
-            idx = ExtractionIndex(
-                extraction_id=extraction.id,
-                document_id=document.id,
-                contractor_id=contractor_id,
-                index_type="organization",
-                index_value=org,
-                entity_name=org,
+            db.add(
+                ExtractionIndex(
+                    extraction_id=extraction.id,
+                    document_id=document.id,
+                    contractor_id=contractor_id,
+                    index_type="organization",
+                    index_value=org,
+                    entity_name=org,
+                )
             )
-            db.add(idx)
 
     # Index ID numbers
     for id_num in data.get("id_numbers", []):
         if id_num:
-            idx = ExtractionIndex(
-                extraction_id=extraction.id,
-                document_id=document.id,
-                contractor_id=contractor_id,
-                index_type="id_number",
-                index_value=id_num,
+            db.add(
+                ExtractionIndex(
+                    extraction_id=extraction.id,
+                    document_id=document.id,
+                    contractor_id=contractor_id,
+                    index_type="id_number",
+                    index_value=id_num,
+                )
             )
-            db.add(idx)
 
     # Index cedula/NIT from specific fields
     for field in ("cedula_number", "nit"):
         value = data.get(field)
         if value:
-            idx = ExtractionIndex(
-                extraction_id=extraction.id,
-                document_id=document.id,
-                contractor_id=contractor_id,
-                index_type="id_number",
-                index_value=str(value),
+            db.add(
+                ExtractionIndex(
+                    extraction_id=extraction.id,
+                    document_id=document.id,
+                    contractor_id=contractor_id,
+                    index_type="id_number",
+                    index_value=str(value),
+                )
             )
-            db.add(idx)
 
     await db.flush()
 
@@ -260,7 +264,15 @@ async def list_extractions(
 async def get_extraction_detail(
     db: AsyncSession, extraction_id: uuid.UUID
 ) -> ExtractionDetailResponse:
-    extraction = await db.get(Extraction, extraction_id)
+    result = await db.execute(
+        select(Extraction)
+        .where(Extraction.id == extraction_id)
+        .options(
+            selectinload(Extraction.fields),
+            selectinload(Extraction.index_entries),
+        )
+    )
+    extraction = result.scalar_one_or_none()
     if not extraction:
         raise NotFoundError("Extraction", str(extraction_id))
     return ExtractionDetailResponse.model_validate(extraction)
@@ -269,33 +281,36 @@ async def get_extraction_detail(
 async def approve_extraction(
     db: AsyncSession, extraction_id: uuid.UUID, corrections: dict[str, str] | None = None
 ) -> ExtractionDetailResponse:
-    extraction = await db.get(Extraction, extraction_id)
+    result = await db.execute(
+        select(Extraction)
+        .where(Extraction.id == extraction_id)
+        .options(
+            selectinload(Extraction.fields),
+            selectinload(Extraction.index_entries),
+        )
+    )
+    extraction = result.scalar_one_or_none()
     if not extraction:
         raise NotFoundError("Extraction", str(extraction_id))
 
     extraction.status = ExtractionStatus.APPROVED
 
     if corrections:
+        # Build a lookup of existing fields
+        existing_fields = {f.field_name: f for f in extraction.fields}
         for field_name, new_value in corrections.items():
-            # Find and update existing field
-            result = await db.execute(
-                select(ExtractionField).where(
-                    ExtractionField.extraction_id == extraction_id,
-                    ExtractionField.field_name == field_name,
-                )
-            )
-            field = result.scalar_one_or_none()
-            if field:
-                field.normalized_value = new_value
+            if field_name in existing_fields:
+                existing_fields[field_name].normalized_value = new_value
             else:
-                new_field = ExtractionField(
-                    extraction_id=extraction_id,
-                    field_name=field_name,
-                    field_value=new_value,
-                    field_type="string",
-                    normalized_value=new_value,
+                db.add(
+                    ExtractionField(
+                        extraction_id=extraction_id,
+                        field_name=field_name,
+                        field_value=new_value,
+                        field_type="string",
+                        normalized_value=new_value,
+                    )
                 )
-                db.add(new_field)
 
     await db.flush()
     await db.refresh(extraction)
@@ -313,10 +328,15 @@ async def search_extractions(
     page: int = 1,
     page_size: int = 20,
 ) -> PaginatedResponse[ExtractionSearchResult]:
-    from app.models.contractor import Contractor
-
+    # Use a joined query to avoid N+1
     query = (
-        select(ExtractionIndex)
+        select(
+            ExtractionIndex,
+            Document.title.label("doc_title"),
+            Document.document_type.label("doc_type"),
+            Contractor.first_name,
+            Contractor.last_name,
+        )
         .join(Document, ExtractionIndex.document_id == Document.id)
         .join(Contractor, ExtractionIndex.contractor_id == Contractor.id)
     )
@@ -341,29 +361,19 @@ async def search_extractions(
     query = query.order_by(ExtractionIndex.created_at.desc()).offset(offset).limit(page_size)
 
     result = await db.execute(query)
-    index_entries = result.scalars().all()
+    rows = result.all()
 
-    # Build results with document and contractor info
-    items = []
-    for entry in index_entries:
-        doc = await db.get(Document, entry.document_id)
-        contractor = None
-        if doc:
-            from app.models.contractor import Contractor as ContractorModel
-            contractor = await db.get(ContractorModel, entry.contractor_id)
-
-        items.append(
-            ExtractionSearchResult(
-                index_entry=ExtractionIndexResponse.model_validate(entry),
-                document_id=entry.document_id,
-                document_title=doc.title if doc else "",
-                document_type=doc.document_type if doc else "",
-                contractor_id=entry.contractor_id,
-                contractor_name=(
-                    f"{contractor.first_name} {contractor.last_name}" if contractor else ""
-                ),
-            )
+    items = [
+        ExtractionSearchResult(
+            index_entry=ExtractionIndexResponse.model_validate(row.ExtractionIndex),
+            document_id=row.ExtractionIndex.document_id,
+            document_title=row.doc_title,
+            document_type=row.doc_type,
+            contractor_id=row.ExtractionIndex.contractor_id,
+            contractor_name=f"{row.first_name} {row.last_name}",
         )
+        for row in rows
+    ]
 
     return PaginatedResponse(
         items=items,

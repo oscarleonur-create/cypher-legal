@@ -22,6 +22,9 @@ class Settings(BaseSettings):
     DEBUG: bool = True
     SECRET_KEY: str = "change-me-in-production"
 
+    # API Authentication
+    API_KEY: str = "change-me-in-production"
+
     # CORS
     CORS_ORIGINS: list[str] = ["http://localhost:3000"]
 

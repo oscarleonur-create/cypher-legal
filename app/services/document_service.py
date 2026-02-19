@@ -84,8 +84,12 @@ async def upload_document(
     _auto_set_expiration(doc)
 
     await db.flush()
-    await db.refresh(doc)
-    await db.refresh(version)
+
+    # Re-fetch with tags loaded for response
+    result = await db.execute(
+        select(Document).where(Document.id == doc.id).options(selectinload(Document.tags))
+    )
+    doc = result.scalar_one()
 
     return DocumentUploadResponse(
         document=DocumentResponse.model_validate(doc),
@@ -138,7 +142,6 @@ async def upload_new_version(
 
     doc.current_version_id = version.id
     await db.flush()
-    await db.refresh(version)
 
     return DocumentVersionResponse.model_validate(version)
 
@@ -152,9 +155,8 @@ async def list_documents(
     tag: str | None = None,
     expired: bool | None = None,
 ) -> PaginatedResponse[DocumentListResponse]:
-    query = (
-        select(Document)
-        .where(Document.contractor_id == contractor_id, Document.is_active.is_(True))
+    query = select(Document).where(
+        Document.contractor_id == contractor_id, Document.is_active.is_(True)
     )
 
     if document_type:
@@ -172,7 +174,12 @@ async def list_documents(
     total = (await db.execute(count_query)).scalar() or 0
 
     offset = (page - 1) * page_size
-    query = query.order_by(Document.created_at.desc()).offset(offset).limit(page_size)
+    query = (
+        query.options(selectinload(Document.tags))
+        .order_by(Document.created_at.desc())
+        .offset(offset)
+        .limit(page_size)
+    )
     result = await db.execute(query)
     items = [DocumentListResponse.model_validate(d) for d in result.scalars().all()]
 
@@ -186,7 +193,10 @@ async def list_documents(
 
 
 async def get_document(db: AsyncSession, doc_id: uuid.UUID) -> DocumentResponse:
-    doc = await db.get(Document, doc_id)
+    result = await db.execute(
+        select(Document).where(Document.id == doc_id).options(selectinload(Document.tags))
+    )
+    doc = result.scalar_one_or_none()
     if not doc:
         raise NotFoundError("Document", str(doc_id))
     return DocumentResponse.model_validate(doc)
@@ -202,7 +212,10 @@ async def get_document_model(db: AsyncSession, doc_id: uuid.UUID) -> Document:
 async def update_document(
     db: AsyncSession, doc_id: uuid.UUID, data: DocumentUpdate
 ) -> DocumentResponse:
-    doc = await db.get(Document, doc_id)
+    result = await db.execute(
+        select(Document).where(Document.id == doc_id).options(selectinload(Document.tags))
+    )
+    doc = result.scalar_one_or_none()
     if not doc:
         raise NotFoundError("Document", str(doc_id))
 
@@ -222,9 +235,7 @@ async def delete_document(db: AsyncSession, doc_id: uuid.UUID) -> None:
     await db.flush()
 
 
-async def list_versions(
-    db: AsyncSession, doc_id: uuid.UUID
-) -> list[DocumentVersionResponse]:
+async def list_versions(db: AsyncSession, doc_id: uuid.UUID) -> list[DocumentVersionResponse]:
     result = await db.execute(
         select(DocumentVersion)
         .where(DocumentVersion.document_id == doc_id)
@@ -282,8 +293,22 @@ async def list_bundles(
     return [UploadBundleResponse.model_validate(b) for b in result.scalars().all()]
 
 
-async def get_bundle(db: AsyncSession, bundle_id: uuid.UUID) -> UploadBundleDetailResponse:
+async def get_bundle_summary(
+    db: AsyncSession, bundle_id: uuid.UUID
+) -> UploadBundleResponse:
     bundle = await db.get(UploadBundle, bundle_id)
+    if not bundle:
+        raise NotFoundError("UploadBundle", str(bundle_id))
+    return UploadBundleResponse.model_validate(bundle)
+
+
+async def get_bundle(db: AsyncSession, bundle_id: uuid.UUID) -> UploadBundleDetailResponse:
+    result = await db.execute(
+        select(UploadBundle)
+        .where(UploadBundle.id == bundle_id)
+        .options(selectinload(UploadBundle.documents).selectinload(Document.tags))
+    )
+    bundle = result.scalar_one_or_none()
     if not bundle:
         raise NotFoundError("UploadBundle", str(bundle_id))
     return UploadBundleDetailResponse.model_validate(bundle)

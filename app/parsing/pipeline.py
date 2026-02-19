@@ -61,13 +61,13 @@ async def run_extraction_pipeline(
         # Step 2: Classify if needed
         doc_type = document.document_type
         if doc_type == "other" or not doc_type:
-            doc_type = classify_document(text)
+            doc_type = await classify_document(text)
             document.document_type = doc_type
             extraction.extraction_type = doc_type
             await db.flush()
 
         # Step 3: Claude structured extraction
-        result = extract_structured_data(text, doc_type)
+        result = await extract_structured_data(text, doc_type)
 
         # Step 4: Save extraction result
         extraction = await extraction_service.update_extraction_result(

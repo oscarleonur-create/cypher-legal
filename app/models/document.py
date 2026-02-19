@@ -42,19 +42,19 @@ class Document(UUIDMixin, TimestampMixin, Base):
     bundle_page_end: Mapped[int | None] = mapped_column(Integer)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
 
-    # Relationships
-    contractor: Mapped[Contractor] = relationship(back_populates="documents", lazy="selectin")
+    # Relationships — lazy="raise" by default; use selectinload() explicitly in queries
+    contractor: Mapped[Contractor] = relationship(back_populates="documents", lazy="raise")
     versions: Mapped[list[DocumentVersion]] = relationship(
-        back_populates="document", lazy="selectin", cascade="all, delete-orphan"
+        back_populates="document", lazy="raise", cascade="all, delete-orphan"
     )
     tags: Mapped[list[DocumentTag]] = relationship(
-        back_populates="document", lazy="selectin", cascade="all, delete-orphan"
+        back_populates="document", lazy="raise", cascade="all, delete-orphan"
     )
     extractions: Mapped[list[Extraction]] = relationship(
-        back_populates="document", lazy="selectin"
+        back_populates="document", lazy="raise"
     )
     bundle: Mapped[UploadBundle | None] = relationship(
-        back_populates="documents", lazy="selectin"
+        back_populates="documents", lazy="raise"
     )
 
     __table_args__ = (
@@ -81,7 +81,7 @@ class DocumentVersion(UUIDMixin, TimestampMixin, Base):
     upload_note: Mapped[str | None] = mapped_column(Text)
 
     # Relationships
-    document: Mapped[Document] = relationship(back_populates="versions")
+    document: Mapped[Document] = relationship(back_populates="versions", lazy="raise")
 
     __table_args__ = (
         Index("ix_document_versions_document", "document_id"),
@@ -100,7 +100,7 @@ class DocumentTag(UUIDMixin, TimestampMixin, Base):
     is_auto_tagged: Mapped[bool] = mapped_column(Boolean, default=False)
 
     # Relationships
-    document: Mapped[Document] = relationship(back_populates="tags")
+    document: Mapped[Document] = relationship(back_populates="tags", lazy="raise")
 
     __table_args__ = (
         UniqueConstraint("document_id", "tag_name", name="uq_document_tag"),
@@ -123,7 +123,7 @@ class UploadBundle(UUIDMixin, TimestampMixin, Base):
     detection_result: Mapped[dict | None] = mapped_column(JSONType())
 
     # Relationships
-    contractor: Mapped[Contractor] = relationship(back_populates="upload_bundles", lazy="selectin")
-    documents: Mapped[list[Document]] = relationship(back_populates="bundle", lazy="selectin")
+    contractor: Mapped[Contractor] = relationship(back_populates="upload_bundles", lazy="raise")
+    documents: Mapped[list[Document]] = relationship(back_populates="bundle", lazy="raise")
 
     __table_args__ = (Index("ix_upload_bundles_contractor", "contractor_id"),)

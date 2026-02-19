@@ -31,18 +31,18 @@ class Contractor(UUIDMixin, TimestampMixin, Base):
     specializations: Mapped[list[str] | None] = mapped_column(StringArray())
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
 
-    # Relationships
+    # Relationships — lazy="raise" by default; use selectinload() explicitly in queries
     documents: Mapped[list[Document]] = relationship(
-        back_populates="contractor", lazy="selectin"
+        back_populates="contractor", lazy="raise", cascade="all, delete-orphan"
     )
     work_experiences: Mapped[list[WorkExperience]] = relationship(
-        back_populates="contractor", lazy="selectin", cascade="all, delete-orphan"
+        back_populates="contractor", lazy="raise", cascade="all, delete-orphan"
     )
     recurring_declarations: Mapped[list[RecurringDeclaration]] = relationship(
-        back_populates="contractor", lazy="selectin", cascade="all, delete-orphan"
+        back_populates="contractor", lazy="raise", cascade="all, delete-orphan"
     )
     upload_bundles: Mapped[list[UploadBundle]] = relationship(
-        back_populates="contractor", lazy="selectin"
+        back_populates="contractor", lazy="raise"
     )
 
     __table_args__ = (Index("ix_contractors_name", "first_name", "last_name"),)
@@ -72,8 +72,8 @@ class WorkExperience(UUIDMixin, TimestampMixin, Base):
     keywords: Mapped[list[str] | None] = mapped_column(StringArray())
 
     # Relationships
-    contractor: Mapped[Contractor] = relationship(back_populates="work_experiences")
-    source_document: Mapped[Document | None] = relationship(lazy="selectin")
+    contractor: Mapped[Contractor] = relationship(back_populates="work_experiences", lazy="raise")
+    source_document: Mapped[Document | None] = relationship(lazy="raise")
 
     __table_args__ = (
         Index("ix_work_experiences_contractor", "contractor_id"),
@@ -96,7 +96,9 @@ class RecurringDeclaration(UUIDMixin, TimestampMixin, Base):
     )
 
     # Relationships
-    contractor: Mapped[Contractor] = relationship(back_populates="recurring_declarations")
-    last_document: Mapped[Document | None] = relationship(lazy="selectin")
+    contractor: Mapped[Contractor] = relationship(
+        back_populates="recurring_declarations", lazy="raise"
+    )
+    last_document: Mapped[Document | None] = relationship(lazy="raise")
 
     __table_args__ = (Index("ix_recurring_declarations_contractor", "contractor_id"),)

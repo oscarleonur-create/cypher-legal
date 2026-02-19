@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import json
 import logging
-from typing import Any
 
 import anthropic
 
@@ -41,9 +40,9 @@ Responde ÚNICAMENTE con un JSON con esta estructura:
 }}"""
 
 
-def detect_documents(page_texts: list[str]) -> DocumentDetectionResult:
+async def detect_documents(page_texts: list[str]) -> DocumentDetectionResult:
     """Detect individual documents within a multi-document PDF."""
-    client = anthropic.Anthropic(api_key=settings.ANTHROPIC_API_KEY)
+    client = anthropic.AsyncAnthropic(api_key=settings.ANTHROPIC_API_KEY)
 
     total_pages = len(page_texts)
     pages_text = ""
@@ -56,7 +55,7 @@ def detect_documents(page_texts: list[str]) -> DocumentDetectionResult:
         pages_text=pages_text,
     )
 
-    message = client.messages.create(
+    message = await client.messages.create(
         model=settings.CLAUDE_MODEL,
         max_tokens=2000,
         messages=[{"role": "user", "content": prompt}],
@@ -74,7 +73,6 @@ def detect_documents(page_texts: list[str]) -> DocumentDetectionResult:
         return DocumentDetectionResult(**data)
     except (json.JSONDecodeError, Exception) as e:
         logger.error("Failed to parse document detection response: %s", e)
-        # Fallback: treat entire PDF as one document
         return DocumentDetectionResult(
             documents=[
                 DetectedDocument(

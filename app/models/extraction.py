@@ -32,14 +32,14 @@ class Extraction(UUIDMixin, TimestampMixin, Base):
     error_message: Mapped[str | None] = mapped_column(Text)
     confidence_score: Mapped[float | None] = mapped_column(Float)
 
-    # Relationships
-    document: Mapped[Document] = relationship(back_populates="extractions")
-    document_version: Mapped[DocumentVersion] = relationship(lazy="selectin")
+    # Relationships — lazy="raise" by default
+    document: Mapped[Document] = relationship(back_populates="extractions", lazy="raise")
+    document_version: Mapped[DocumentVersion] = relationship(lazy="raise")
     fields: Mapped[list[ExtractionField]] = relationship(
-        back_populates="extraction", lazy="selectin", cascade="all, delete-orphan"
+        back_populates="extraction", lazy="raise", cascade="all, delete-orphan"
     )
     index_entries: Mapped[list[ExtractionIndex]] = relationship(
-        back_populates="extraction", lazy="selectin", cascade="all, delete-orphan"
+        back_populates="extraction", lazy="raise", cascade="all, delete-orphan"
     )
 
     __table_args__ = (
@@ -61,7 +61,7 @@ class ExtractionField(UUIDMixin, TimestampMixin, Base):
     normalized_value: Mapped[str | None] = mapped_column(Text)
 
     # Relationships
-    extraction: Mapped[Extraction] = relationship(back_populates="fields")
+    extraction: Mapped[Extraction] = relationship(back_populates="fields", lazy="raise")
 
     __table_args__ = (
         Index("ix_extraction_fields_extraction", "extraction_id"),
@@ -88,7 +88,7 @@ class ExtractionIndex(UUIDMixin, TimestampMixin, Base):
     contract_value: Mapped[Decimal | None] = mapped_column(Numeric(18, 2))
 
     # Relationships
-    extraction: Mapped[Extraction] = relationship(back_populates="index_entries")
+    extraction: Mapped[Extraction] = relationship(back_populates="index_entries", lazy="raise")
 
     __table_args__ = (
         Index("ix_extraction_index_type_value", "index_type", "index_value"),

@@ -2,13 +2,12 @@ from __future__ import annotations
 
 import uuid
 
-from fastapi import APIRouter, File, Form, Query, UploadFile
+from fastapi import APIRouter, BackgroundTasks, File, Form, Query, UploadFile
 from fastapi.responses import FileResponse
 
 from app.dependencies import DBSession
 from app.schemas.common import MessageResponse, PaginatedResponse
 from app.schemas.document import (
-    BulkUploadResponse,
     DocumentListResponse,
     DocumentResponse,
     DocumentUpdate,
@@ -63,25 +62,41 @@ async def upload_document(
 
 @router.post(
     "/contractors/{contractor_id}/documents/bulk",
-    response_model=BulkUploadResponse,
-    status_code=201,
+    response_model=UploadBundleResponse,
+    status_code=202,
 )
 async def bulk_upload(
     contractor_id: uuid.UUID,
     db: DBSession,
+    background_tasks: BackgroundTasks,
     file: UploadFile = File(...),
 ):
-    from app.parsing.bulk_pipeline import process_bulk_upload
+    from app.parsing.bulk_pipeline import (
+        initiate_bulk_upload,
+        process_bulk_upload_background,
+    )
 
     content = await file.read()
     storage = get_storage_service()
-    return await process_bulk_upload(
+    original_filename = file.filename or "unnamed.pdf"
+
+    bundle_id = await initiate_bulk_upload(
         db=db,
         storage=storage,
         contractor_id=contractor_id,
         file_content=content,
-        original_filename=file.filename or "unnamed.pdf",
+        original_filename=original_filename,
     )
+
+    background_tasks.add_task(
+        process_bulk_upload_background,
+        bundle_id=bundle_id,
+        contractor_id=contractor_id,
+        file_content=content,
+        original_filename=original_filename,
+    )
+
+    return await document_service.get_bundle_summary(db, bundle_id)
 
 
 # --- Bundles ---

@@ -38,29 +38,28 @@ Texto del documento:
 {text}"""
 
 
-def _get_client() -> anthropic.Anthropic:
-    return anthropic.Anthropic(api_key=settings.ANTHROPIC_API_KEY)
+def _get_client() -> anthropic.AsyncAnthropic:
+    return anthropic.AsyncAnthropic(api_key=settings.ANTHROPIC_API_KEY)
 
 
-def classify_document(text: str) -> str:
+async def classify_document(text: str) -> str:
     """Classify document type using Claude."""
     client = _get_client()
     prompt = CLASSIFICATION_PROMPT.format(text=text[:3000])
 
-    message = client.messages.create(
+    message = await client.messages.create(
         model=settings.CLAUDE_MODEL,
         max_tokens=100,
         messages=[{"role": "user", "content": prompt}],
     )
 
     result = message.content[0].text.strip().lower()
-    # Validate against known types
     if result in EXTRACTION_SCHEMA_MAP:
         return result
     return "other"
 
 
-def extract_structured_data(
+async def extract_structured_data(
     text: str, document_type: str
 ) -> dict[str, Any]:
     """Extract structured data from document text using Claude.
@@ -83,7 +82,7 @@ def extract_structured_data(
 
     start_time = time.time()
 
-    message = client.messages.create(
+    message = await client.messages.create(
         model=settings.CLAUDE_MODEL,
         max_tokens=2000,
         system=SYSTEM_PROMPT,
@@ -93,9 +92,7 @@ def extract_structured_data(
     processing_time_ms = int((time.time() - start_time) * 1000)
 
     raw_text = message.content[0].text.strip()
-    # Try to parse JSON from the response
     try:
-        # Handle potential markdown code blocks
         if raw_text.startswith("```"):
             raw_text = raw_text.split("```")[1]
             if raw_text.startswith("json"):
