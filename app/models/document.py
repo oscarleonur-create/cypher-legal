@@ -50,12 +50,8 @@ class Document(UUIDMixin, TimestampMixin, Base):
     tags: Mapped[list[DocumentTag]] = relationship(
         back_populates="document", lazy="raise", cascade="all, delete-orphan"
     )
-    extractions: Mapped[list[Extraction]] = relationship(
-        back_populates="document", lazy="raise"
-    )
-    bundle: Mapped[UploadBundle | None] = relationship(
-        back_populates="documents", lazy="raise"
-    )
+    extractions: Mapped[list[Extraction]] = relationship(back_populates="document", lazy="raise")
+    bundle: Mapped[UploadBundle | None] = relationship(back_populates="documents", lazy="raise")
 
     __table_args__ = (
         Index("ix_documents_contractor", "contractor_id"),

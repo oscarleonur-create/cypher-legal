@@ -85,6 +85,7 @@ class ExtractionSearchResult(BaseModel):
 
 # --- Alert schemas ---
 
+
 class AlertResponse(BaseModel):
     document_id: UUID
     document_title: str

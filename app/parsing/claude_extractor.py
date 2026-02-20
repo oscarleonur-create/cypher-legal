@@ -53,15 +53,13 @@ async def classify_document(text: str) -> str:
         messages=[{"role": "user", "content": prompt}],
     )
 
-    result = message.content[0].text.strip().lower()
+    result = message.content[0].text.strip().lower()  # type: ignore[union-attr]
     if result in EXTRACTION_SCHEMA_MAP:
         return result
     return "other"
 
 
-async def extract_structured_data(
-    text: str, document_type: str
-) -> dict[str, Any]:
+async def extract_structured_data(text: str, document_type: str) -> dict[str, Any]:
     """Extract structured data from document text using Claude.
 
     Returns dict with keys: data, model, input_tokens, output_tokens, processing_time_ms
@@ -91,7 +89,7 @@ async def extract_structured_data(
 
     processing_time_ms = int((time.time() - start_time) * 1000)
 
-    raw_text = message.content[0].text.strip()
+    raw_text = message.content[0].text.strip()  # type: ignore[union-attr]
     try:
         if raw_text.startswith("```"):
             raw_text = raw_text.split("```")[1]

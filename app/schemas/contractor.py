@@ -6,8 +6,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, EmailStr
 
-
 # --- Contractor ---
+
 
 class ContractorCreate(BaseModel):
     cedula_number: str
@@ -74,6 +74,7 @@ class ContractorListResponse(BaseModel):
 
 # --- Work Experience ---
 
+
 class WorkExperienceCreate(BaseModel):
     entity_name: str
     entity_nit: str | None = None
@@ -129,6 +130,7 @@ class WorkExperienceResponse(BaseModel):
 
 
 # --- Recurring Declaration ---
+
 
 class RecurringDeclarationCreate(BaseModel):
     declaration_type: str

@@ -3,7 +3,7 @@ from __future__ import annotations
 import math
 import uuid
 
-from sqlalchemy import func, or_, select, update
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.exceptions import ConflictError, NotFoundError
@@ -21,7 +21,6 @@ from app.schemas.contractor import (
     WorkExperienceResponse,
     WorkExperienceUpdate,
 )
-
 
 # --- Contractor ---
 
@@ -253,9 +252,7 @@ async def update_declaration(
     return RecurringDeclarationResponse.model_validate(decl)
 
 
-async def delete_declaration(
-    db: AsyncSession, contractor_id: uuid.UUID, dec_id: uuid.UUID
-) -> None:
+async def delete_declaration(db: AsyncSession, contractor_id: uuid.UUID, dec_id: uuid.UUID) -> None:
     decl = await db.get(RecurringDeclaration, dec_id)
     if not decl or decl.contractor_id != contractor_id:
         raise NotFoundError("RecurringDeclaration", str(dec_id))

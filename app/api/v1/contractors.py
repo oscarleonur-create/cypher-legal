@@ -66,9 +66,7 @@ async def delete_contractor(contractor_id: uuid.UUID, db: DBSession):
     response_model=WorkExperienceResponse,
     status_code=201,
 )
-async def create_experience(
-    contractor_id: uuid.UUID, data: WorkExperienceCreate, db: DBSession
-):
+async def create_experience(contractor_id: uuid.UUID, data: WorkExperienceCreate, db: DBSession):
     return await contractor_service.create_work_experience(db, contractor_id, data)
 
 

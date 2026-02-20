@@ -37,9 +37,7 @@ async def add_tag(
 
 async def get_tags(db: AsyncSession, doc_id: uuid.UUID) -> list[DocumentTagResponse]:
     result = await db.execute(
-        select(DocumentTag)
-        .where(DocumentTag.document_id == doc_id)
-        .order_by(DocumentTag.tag_name)
+        select(DocumentTag).where(DocumentTag.document_id == doc_id).order_by(DocumentTag.tag_name)
     )
     return [DocumentTagResponse.model_validate(t) for t in result.scalars().all()]
 

@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import logging
-import uuid
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -107,9 +106,7 @@ async def run_extraction_pipeline(
             extraction_id=str(extraction.id),
         )
 
-        logger.info(
-            "Extraction completed for document %s (type: %s)", document.id, doc_type
-        )
+        logger.info("Extraction completed for document %s (type: %s)", document.id, doc_type)
 
     except Exception as e:
         logger.exception("Extraction failed for document %s", document.id)

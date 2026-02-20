@@ -75,9 +75,7 @@ async def test_get_document(client: AsyncClient):
 
     files = {"file": ("test.pdf", io.BytesIO(_make_pdf_bytes()), "application/pdf")}
     data = {"title": "RUT", "document_type": "rut"}
-    upload_resp = await client.post(
-        f"/api/v1/contractors/{cid}/documents", files=files, data=data
-    )
+    upload_resp = await client.post(f"/api/v1/contractors/{cid}/documents", files=files, data=data)
     doc_id = upload_resp.json()["document"]["id"]
 
     resp = await client.get(f"/api/v1/documents/{doc_id}")
@@ -91,14 +89,10 @@ async def test_update_document(client: AsyncClient):
 
     files = {"file": ("test.pdf", io.BytesIO(_make_pdf_bytes()), "application/pdf")}
     data = {"title": "Cedula", "document_type": "cedula"}
-    upload_resp = await client.post(
-        f"/api/v1/contractors/{cid}/documents", files=files, data=data
-    )
+    upload_resp = await client.post(f"/api/v1/contractors/{cid}/documents", files=files, data=data)
     doc_id = upload_resp.json()["document"]["id"]
 
-    resp = await client.patch(
-        f"/api/v1/documents/{doc_id}", json={"title": "Cedula Actualizada"}
-    )
+    resp = await client.patch(f"/api/v1/documents/{doc_id}", json={"title": "Cedula Actualizada"})
     assert resp.status_code == 200
     assert resp.json()["title"] == "Cedula Actualizada"
 
@@ -109,9 +103,7 @@ async def test_soft_delete_document(client: AsyncClient):
 
     files = {"file": ("test.pdf", io.BytesIO(_make_pdf_bytes()), "application/pdf")}
     data = {"title": "Cedula", "document_type": "cedula"}
-    upload_resp = await client.post(
-        f"/api/v1/contractors/{cid}/documents", files=files, data=data
-    )
+    upload_resp = await client.post(f"/api/v1/contractors/{cid}/documents", files=files, data=data)
     doc_id = upload_resp.json()["document"]["id"]
 
     resp = await client.delete(f"/api/v1/documents/{doc_id}")
@@ -150,9 +142,7 @@ async def test_document_auto_tags(client: AsyncClient):
 
     files = {"file": ("test.pdf", io.BytesIO(_make_pdf_bytes()), "application/pdf")}
     data = {"title": "Cedula", "document_type": "cedula"}
-    upload_resp = await client.post(
-        f"/api/v1/contractors/{cid}/documents", files=files, data=data
-    )
+    upload_resp = await client.post(f"/api/v1/contractors/{cid}/documents", files=files, data=data)
     doc_id = upload_resp.json()["document"]["id"]
 
     # Check auto-tags
@@ -169,9 +159,7 @@ async def test_add_remove_tag(client: AsyncClient):
 
     files = {"file": ("test.pdf", io.BytesIO(_make_pdf_bytes()), "application/pdf")}
     data = {"title": "Cedula", "document_type": "cedula"}
-    upload_resp = await client.post(
-        f"/api/v1/contractors/{cid}/documents", files=files, data=data
-    )
+    upload_resp = await client.post(f"/api/v1/contractors/{cid}/documents", files=files, data=data)
     doc_id = upload_resp.json()["document"]["id"]
 
     # Add custom tag
