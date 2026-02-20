@@ -80,7 +80,7 @@ async def process_bulk_upload_background(
             for detected in detection_result.documents:
                 try:
                     # Split PDF
-                    output_dir = storage.root / str(contractor_id)
+                    output_dir = storage.root / str(contractor_id)  # type: ignore[attr-defined]
                     split_bytes, split_filename = split_pdf_by_pages(
                         pdf_content=file_content,
                         start_page=detected.start_page,
@@ -122,16 +122,12 @@ async def process_bulk_upload_background(
                         try:
                             await run_extraction_pipeline(db, storage, doc, version)
                         except Exception:
-                            logger.exception(
-                                "Extraction failed for split document %s", doc.id
-                            )
+                            logger.exception("Extraction failed for split document %s", doc.id)
 
                     created_count += 1
 
                 except Exception:
-                    logger.exception(
-                        "Failed to process detected document: %s", detected.title
-                    )
+                    logger.exception("Failed to process detected document: %s", detected.title)
                     continue
 
             # Update bundle status
@@ -154,7 +150,7 @@ async def process_bulk_upload_background(
         except Exception:
             logger.exception("Bulk upload failed for bundle %s", bundle_id)
             try:
-                bundle.status = "failed"
+                bundle.status = "failed"  # type: ignore[union-attr]
                 await db.commit()
             except Exception:
                 logger.exception("Failed to mark bundle %s as failed", bundle_id)

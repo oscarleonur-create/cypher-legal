@@ -29,6 +29,7 @@ async def trigger_extraction(doc_id: uuid.UUID, db: DBSession):
     from app.parsing.pipeline import run_extraction_pipeline
 
     doc = await document_service.get_document_model(db, doc_id)
+    assert doc.current_version_id is not None
     version = await document_service.get_version(db, doc_id, doc.current_version_id)
     storage = get_storage_service()
 

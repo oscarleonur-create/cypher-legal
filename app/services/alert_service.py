@@ -34,9 +34,7 @@ def _compute_alert_status(expires_at: datetime | None) -> tuple[str, int | None]
         return AlertStatus.NONE, days
 
 
-async def get_contractor_alerts(
-    db: AsyncSession, contractor_id: uuid.UUID
-) -> list[AlertResponse]:
+async def get_contractor_alerts(db: AsyncSession, contractor_id: uuid.UUID) -> list[AlertResponse]:
     result = await db.execute(
         select(Document).where(
             Document.contractor_id == contractor_id,
@@ -46,9 +44,7 @@ async def get_contractor_alerts(
     )
 
     contractor = await db.get(Contractor, contractor_id)
-    contractor_name = (
-        f"{contractor.first_name} {contractor.last_name}" if contractor else ""
-    )
+    contractor_name = f"{contractor.first_name} {contractor.last_name}" if contractor else ""
 
     alerts = []
     for doc in result.scalars().all():

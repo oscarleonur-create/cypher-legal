@@ -31,6 +31,10 @@ class Settings(BaseSettings):
     # Extraction defaults
     CLAUDE_MODEL: str = "claude-sonnet-4-20250514"
 
+    # Contract generation
+    CLAUDE_GENERATION_MODEL: str = "claude-sonnet-4-20250514"
+    TEMPLATES_DIR: Path = Path(__file__).parent / "generation" / "templates"
+
     # Alert thresholds (days before expiration)
     ALERT_THRESHOLDS: list[int] = [30, 15, 7, 1]
 

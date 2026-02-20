@@ -4,7 +4,7 @@ from fastapi import HTTPException, Request
 from fastapi.responses import JSONResponse
 
 
-class AppException(Exception):
+class AppError(Exception):
     def __init__(self, message: str, status_code: int = 400, detail: str | None = None):
         self.message = message
         self.status_code = status_code
@@ -12,7 +12,7 @@ class AppException(Exception):
         super().__init__(message)
 
 
-class NotFoundError(AppException):
+class NotFoundError(AppError):
     def __init__(self, resource: str, resource_id: str | None = None):
         msg = f"{resource} not found"
         if resource_id:
@@ -20,22 +20,32 @@ class NotFoundError(AppException):
         super().__init__(message=msg, status_code=404)
 
 
-class ConflictError(AppException):
+class ConflictError(AppError):
     def __init__(self, message: str):
         super().__init__(message=message, status_code=409)
 
 
-class ValidationError(AppException):
+class ValidationError(AppError):
     def __init__(self, message: str):
         super().__init__(message=message, status_code=422)
 
 
-class ExtractionError(AppException):
+class ExtractionError(AppError):
     def __init__(self, message: str):
         super().__init__(message=message, status_code=500, detail="Extraction failed")
 
 
-async def app_exception_handler(_request: Request, exc: AppException) -> JSONResponse:
+class GenerationError(AppError):
+    def __init__(self, message: str):
+        super().__init__(message=message, status_code=500, detail="Document generation failed")
+
+
+class WorkflowError(AppError):
+    def __init__(self, message: str):
+        super().__init__(message=message, status_code=400, detail="Workflow violation")
+
+
+async def app_exception_handler(_request: Request, exc: AppError) -> JSONResponse:
     return JSONResponse(
         status_code=exc.status_code,
         content={

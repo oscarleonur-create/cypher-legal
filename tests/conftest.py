@@ -20,9 +20,7 @@ from app.main import app
 from app.models.base import Base
 
 test_engine = create_async_engine("sqlite+aiosqlite:///./test.db", echo=False)
-test_session_factory = async_sessionmaker(
-    test_engine, class_=AsyncSession, expire_on_commit=False
-)
+test_session_factory = async_sessionmaker(test_engine, class_=AsyncSession, expire_on_commit=False)
 
 
 @pytest.fixture(scope="session")

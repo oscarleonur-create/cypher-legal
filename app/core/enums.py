@@ -55,3 +55,43 @@ class DeclarationType(StrEnum):
     TRATAMIENTO_DATOS = "tratamiento_datos"
     SEGURIDAD_SOCIAL = "seguridad_social"
     OTHER = "other"
+
+
+class ContractPhase(StrEnum):
+    PRE_CONTRACTUAL = "pre_contractual"
+    CONTRACTUAL = "contractual"
+    COMPLETED = "completed"
+    CANCELLED = "cancelled"
+
+
+class ContractStatus(StrEnum):
+    DRAFT = "draft"
+    REQUERIMIENTO = "requerimiento"
+    CDP_SOLICITADO = "cdp_solicitado"
+    ESTUDIOS_PREVIOS = "estudios_previos"
+    ESTUDIOS_SECTOR = "estudios_sector"
+    INEXISTENCIA = "inexistencia"
+    INVITACION = "invitacion"
+    HOJA_VIDA = "hoja_vida"
+    IDONEIDAD = "idoneidad"
+    MINUTA = "minuta"
+    FIRMADO = "firmado"
+    CANCELLED = "cancelled"
+
+
+class ContractDocType(StrEnum):
+    REQUERIMIENTO_TECNICO = "requerimiento_tecnico"
+    SOLICITUD_CDP = "solicitud_cdp"
+    CDP = "cdp"
+    ESTUDIOS_PREVIOS = "estudios_previos"
+    ESTUDIOS_SECTOR = "estudios_sector"
+    CERTIFICADO_INEXISTENCIA = "certificado_inexistencia"
+    INVITACION = "invitacion"
+    CERTIFICADO_IDONEIDAD = "certificado_idoneidad"
+    MINUTA = "minuta"
+
+
+class GenerationMethod(StrEnum):
+    STATIC_TEMPLATE = "static_template"
+    CLAUDE_AI = "claude_ai"
+    UPLOADED = "uploaded"

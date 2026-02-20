@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import uuid
-from datetime import date, datetime
+from datetime import date
 from decimal import Decimal
 from typing import TYPE_CHECKING
 
@@ -11,6 +11,7 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.models.base import GUID, Base, JSONType, StringArray, TimestampMixin, UUIDMixin
 
 if TYPE_CHECKING:
+    from app.models.contract import Contract
     from app.models.document import Document, UploadBundle
 
 
@@ -44,6 +45,7 @@ class Contractor(UUIDMixin, TimestampMixin, Base):
     upload_bundles: Mapped[list[UploadBundle]] = relationship(
         back_populates="contractor", lazy="raise"
     )
+    contracts: Mapped[list[Contract]] = relationship(back_populates="contractor", lazy="raise")
 
     __table_args__ = (Index("ix_contractors_name", "first_name", "last_name"),)
 

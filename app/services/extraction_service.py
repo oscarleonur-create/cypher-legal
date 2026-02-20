@@ -13,7 +13,7 @@ from sqlalchemy.orm import selectinload
 from app.core.enums import ExtractionStatus
 from app.exceptions import NotFoundError
 from app.models.contractor import Contractor, WorkExperience
-from app.models.document import Document, DocumentVersion
+from app.models.document import Document
 from app.models.extraction import Extraction, ExtractionField, ExtractionIndex
 from app.schemas.common import PaginatedResponse
 from app.schemas.extraction import (
@@ -250,9 +250,7 @@ async def auto_populate_work_experience(
 # --- Query functions ---
 
 
-async def list_extractions(
-    db: AsyncSession, document_id: uuid.UUID
-) -> list[ExtractionResponse]:
+async def list_extractions(db: AsyncSession, document_id: uuid.UUID) -> list[ExtractionResponse]:
     result = await db.execute(
         select(Extraction)
         .where(Extraction.document_id == document_id)

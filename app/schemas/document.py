@@ -5,8 +5,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict
 
-
 # --- Document ---
+
 
 class DocumentCreate(BaseModel):
     title: str
@@ -90,6 +90,7 @@ class DocumentUploadResponse(BaseModel):
 
 # --- Tags ---
 
+
 class TagCreate(BaseModel):
     tag_name: str
     tag_category: str = "custom"
@@ -102,6 +103,7 @@ class TagCountResponse(BaseModel):
 
 
 # --- Upload Bundle ---
+
 
 class UploadBundleResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)

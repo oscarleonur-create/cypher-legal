@@ -61,7 +61,7 @@ async def detect_documents(page_texts: list[str]) -> DocumentDetectionResult:
         messages=[{"role": "user", "content": prompt}],
     )
 
-    raw_text = message.content[0].text.strip()
+    raw_text = message.content[0].text.strip()  # type: ignore[union-attr]
     try:
         if raw_text.startswith("```"):
             raw_text = raw_text.split("```")[1]

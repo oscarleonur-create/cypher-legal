@@ -282,9 +282,7 @@ async def create_upload_bundle(
     return bundle
 
 
-async def list_bundles(
-    db: AsyncSession, contractor_id: uuid.UUID
-) -> list[UploadBundleResponse]:
+async def list_bundles(db: AsyncSession, contractor_id: uuid.UUID) -> list[UploadBundleResponse]:
     result = await db.execute(
         select(UploadBundle)
         .where(UploadBundle.contractor_id == contractor_id)
@@ -293,9 +291,7 @@ async def list_bundles(
     return [UploadBundleResponse.model_validate(b) for b in result.scalars().all()]
 
 
-async def get_bundle_summary(
-    db: AsyncSession, bundle_id: uuid.UUID
-) -> UploadBundleResponse:
+async def get_bundle_summary(db: AsyncSession, bundle_id: uuid.UUID) -> UploadBundleResponse:
     bundle = await db.get(UploadBundle, bundle_id)
     if not bundle:
         raise NotFoundError("UploadBundle", str(bundle_id))
