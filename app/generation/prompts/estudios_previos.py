@@ -16,6 +16,24 @@ def get_system_prompt() -> str:
     )
 
 
+def _build_experience_summary(contractor_data: dict[str, Any]) -> str:
+    experiences = contractor_data.get("work_experiences") or []
+    if not experiences:
+        return "Sin experiencia laboral registrada en el sistema."
+    total_months = sum(we.get("duration_months") or 0 for we in experiences)
+    entities = list({we["entity_name"] for we in experiences})
+    years = total_months // 12
+    months = total_months % 12
+    duration = f"{years} años y {months} meses" if years else f"{months} meses"
+    entity_sample = ", ".join(entities[:5])
+    if len(entities) > 5:
+        entity_sample += f" y {len(entities) - 5} más"
+    return (
+        f"Experiencia acreditada: {duration} ({len(experiences)} contratos/cargos). "
+        f"Entidades: {entity_sample}."
+    )
+
+
 def build_prompt(
     contract_data: dict[str, Any],
     contractor_data: dict[str, Any],
@@ -23,6 +41,7 @@ def build_prompt(
 ) -> str:
     obligaciones = contract_data.get("obligaciones") or []
     obligaciones_text = "\n".join(f"- {o}" for o in obligaciones) if obligaciones else "N/A"
+    experience_summary = _build_experience_summary(contractor_data)
 
     prompt = f"""Genera los ESTUDIOS PREVIOS para el siguiente contrato de prestación de servicios:
 
@@ -45,6 +64,7 @@ DATOS DEL CONTRATISTA:
 - Nombre: {contractor_data.get("first_name", "")} {contractor_data.get("last_name", "")}
 - Cédula: {contractor_data.get("cedula_number", "N/A")}
 - Profesión: {contractor_data.get("profession", "N/A")}
+- {experience_summary}
 
 Incluye las siguientes secciones:
 1. Descripción de la necesidad que la entidad pretende satisfacer
@@ -58,7 +78,9 @@ Incluye las siguientes secciones:
 9. Forma de pago
 10. Supervisión
 11. Análisis de riesgos
-12. Garantías (si aplica)"""
+12. Garantías (si aplica)
+
+Usa la experiencia laboral del contratista para justificar que el perfil es adecuado para el objeto contractual."""
 
     if additional_context:
         prompt += f"\n\nCONTEXTO ADICIONAL:\n{additional_context}"

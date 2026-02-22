@@ -52,8 +52,16 @@ async def generate_contract_document(
     if not contract:
         raise NotFoundError("Contract", str(contract_id))
 
-    # Load contractor
-    contractor = await db.get(Contractor, contract.contractor_id)
+    # Load contractor with dossier data for AI prompts
+    contractor_result = await db.execute(
+        select(Contractor)
+        .where(Contractor.id == contract.contractor_id)
+        .options(
+            selectinload(Contractor.work_experiences),
+            selectinload(Contractor.documents).selectinload(Document.versions),
+        )
+    )
+    contractor = contractor_result.scalar_one_or_none()
     if not contractor:
         raise NotFoundError("Contractor", str(contract.contractor_id))
 
@@ -269,8 +277,17 @@ def _build_contract_data(contract: Contract) -> dict:
     }
 
 
+_DOSSIER_DOC_TYPES = {
+    "hoja_de_vida",
+    "certificacion_laboral",
+    "certificacion_educativa",
+    "tarjeta_profesional",
+}
+_DOSSIER_TEXT_CAP = 3_000
+
+
 def _build_contractor_data(contractor: Contractor) -> dict:
-    return {
+    data = {
         "id": str(contractor.id),
         "first_name": contractor.first_name,
         "last_name": contractor.last_name,
@@ -282,6 +299,33 @@ def _build_contractor_data(contractor: Contractor) -> dict:
         "professional_card_number": contractor.professional_card_number,
         "specializations": contractor.specializations or [],
     }
+
+    # Work experiences (structured, small per record)
+    data["work_experiences"] = [
+        {
+            "entity_name": we.entity_name,
+            "position_title": we.position_title,
+            "contract_object": we.contract_object,
+            "contract_value": str(we.contract_value) if we.contract_value else None,
+            "start_date": str(we.start_date) if we.start_date else None,
+            "end_date": str(we.end_date) if we.end_date else None,
+            "duration_months": we.duration_months,
+        }
+        for we in contractor.work_experiences
+    ]
+
+    # Dossier texts — extracted text from relevant uploaded documents
+    dossier_texts: dict[str, str] = {}
+    for doc in contractor.documents:
+        if doc.document_type not in _DOSSIER_DOC_TYPES or not doc.is_active:
+            continue
+        for ver in doc.versions:
+            if ver.extracted_text:
+                dossier_texts[doc.document_type] = ver.extracted_text[:_DOSSIER_TEXT_CAP]
+                break  # use first version with text
+    data["dossier_texts"] = dossier_texts
+
+    return data
 
 
 def _get_doc_title(doc_type: str, contract: Contract) -> str:

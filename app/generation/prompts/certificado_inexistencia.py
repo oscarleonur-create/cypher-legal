@@ -16,11 +16,24 @@ def get_system_prompt() -> str:
     )
 
 
+def _experience_level(contractor_data: dict[str, Any]) -> str:
+    experiences = contractor_data.get("work_experiences") or []
+    if not experiences:
+        return "sin experiencia laboral registrada"
+    total_months = sum(we.get("duration_months") or 0 for we in experiences)
+    years = total_months // 12
+    months = total_months % 12
+    duration = f"{years} años y {months} meses" if years else f"{months} meses"
+    return f"con experiencia acreditada de {duration} en {len(experiences)} contratos/cargos"
+
+
 def build_prompt(
     contract_data: dict[str, Any],
     contractor_data: dict[str, Any],
     additional_context: str | None = None,
 ) -> str:
+    exp_level = _experience_level(contractor_data)
+
     prompt = f"""Genera un CERTIFICADO DE INEXISTENCIA O INSUFICIENCIA DE PERSONAL para:
 
 DATOS DE LA ENTIDAD:
@@ -32,10 +45,11 @@ DATOS DEL REQUERIMIENTO:
 - Objeto: {contract_data.get("objeto", "N/A")}
 - Descripción de la necesidad: {contract_data.get("descripcion_necesidad", "N/A")}
 - Perfil requerido: {contract_data.get("perfil_requerido", "N/A")}
+- Nivel de experiencia requerido: se requiere un profesional {exp_level}
 
 El certificado debe:
 1. Certificar que la entidad no cuenta con personal de planta suficiente para realizar las actividades descritas
-2. Justificar la necesidad del servicio con base en el requerimiento técnico
+2. Justificar la necesidad del servicio con base en el requerimiento técnico, indicando que se requiere un profesional especializado {exp_level}
 3. Hacer referencia al artículo 2.2.1.2.1.4.9 del Decreto 1082 de 2015
 4. Incluir firma del jefe de recursos humanos o quien haga sus veces"""
 
