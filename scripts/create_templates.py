@@ -51,8 +51,8 @@ def create_requerimiento_tecnico():
     doc.add_heading("7. PLAZO DE EJECUCIÓN", level=1)
     doc.add_paragraph("{{ plazo_meses }} meses")
 
-    doc.add_heading("8. SUPERVISOR", level=1)
-    doc.add_paragraph("{{ supervisor_nombre }} - {{ supervisor_cargo }}")
+    doc.add_heading("8. ORDENADOR DEL GASTO", level=1)
+    doc.add_paragraph("{{ ordenador_nombre }} - {{ ordenador_cargo }}")
 
     path = TEMPLATES_DIR / "requerimiento_tecnico.docx"
     doc.save(str(path))
@@ -86,8 +86,8 @@ def create_solicitud_cdp():
 
     doc.add_paragraph("")
     doc.add_paragraph("_________________________")
-    doc.add_paragraph("{{ supervisor_nombre }}")
-    doc.add_paragraph("{{ supervisor_cargo }}")
+    doc.add_paragraph("{{ ordenador_nombre }}")
+    doc.add_paragraph("{{ ordenador_cargo }}")
 
     path = TEMPLATES_DIR / "solicitud_cdp.docx"
     doc.save(str(path))
@@ -124,7 +124,7 @@ def create_invitacion():
     doc.add_heading("CONDICIONES DEL CONTRATO", level=1)
     doc.add_paragraph("Valor: ${{ valor_total }} COP")
     doc.add_paragraph("Plazo: {{ plazo_meses }} meses")
-    doc.add_paragraph("Supervisión: {{ supervisor_nombre }} - {{ supervisor_cargo }}")
+    doc.add_paragraph("Ordenador del Gasto: {{ ordenador_nombre }} - {{ ordenador_cargo }}")
 
     doc.add_heading("OBLIGACIONES", level=1)
     doc.add_paragraph("{% for ob in obligaciones %}{{ ob }}\n{% endfor %}")
@@ -153,8 +153,8 @@ def create_invitacion():
 
     doc.add_paragraph("")
     doc.add_paragraph("_________________________")
-    doc.add_paragraph("{{ supervisor_nombre }}")
-    doc.add_paragraph("{{ supervisor_cargo }}")
+    doc.add_paragraph("{{ ordenador_nombre }}")
+    doc.add_paragraph("{{ ordenador_cargo }}")
     doc.add_paragraph("{{ dependencia }}")
 
     path = TEMPLATES_DIR / "invitacion.docx"

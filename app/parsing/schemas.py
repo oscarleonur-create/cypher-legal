@@ -51,15 +51,28 @@ class EducationEntry(BaseModel):
 
 class WorkExperienceEntry(BaseModel):
     entity_name: str | None = None
+    entity_nit: str | None = None
+    entity_type: str | None = None  # "public" or "private"
     position_title: str | None = None
+    contract_object: str | None = None
+    contract_number: str | None = None
+    contract_value: str | None = None
     start_date: str | None = None
     end_date: str | None = None
+    duration_months: int | None = None
+    keywords: list[str] = []
 
 
 class HojaDeVidaExtraction(BaseModel):
     full_name: str | None = None
     cedula_number: str | None = None
+    email: str | None = None
+    phone: str | None = None
+    city: str | None = None
+    department: str | None = None
+    address: str | None = None
     profession: str | None = None
+    professional_card_number: str | None = None
     specializations: list[str] = []
     education: list[EducationEntry] = []
     work_experiences: list[WorkExperienceEntry] = []

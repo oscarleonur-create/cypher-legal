@@ -67,7 +67,9 @@ async def extract_structured_data(text: str, document_type: str) -> dict[str, An
     client = _get_client()
 
     prompt_template = PROMPT_MAP.get(document_type, GENERIC_PROMPT)
-    prompt = prompt_template.format(text=text[:8000])
+    # CVs can be long — allow more text for hoja_de_vida extractions
+    max_chars = 20000 if document_type == "hoja_de_vida" else 8000
+    prompt = prompt_template.format(text=text[:max_chars])
 
     schema_class = EXTRACTION_SCHEMA_MAP.get(document_type, GenericExtraction)
     schema_json = json.dumps(schema_class.model_json_schema(), ensure_ascii=False)

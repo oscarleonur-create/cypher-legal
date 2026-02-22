@@ -86,8 +86,8 @@ Creates a new contract linked to an existing contractor. The contract starts in 
   "entidad_nombre": "Alcaldia Municipal",
   "entidad_nit": "800100200-1",
   "dependencia": "Secretaria de Infraestructura",
-  "supervisor_nombre": "Carlos Rodriguez",
-  "supervisor_cargo": "Secretario de Infraestructura",
+  "ordenador_nombre": "Carlos Rodriguez",
+  "ordenador_cargo": "Secretario de Infraestructura",
   "rubro_presupuestal": "2.3.2.02.02.009",
   "fuente_financiacion": "inversion",
   "generation_context": {}
@@ -336,8 +336,8 @@ Returns the DOCX file as a binary download. Content-Type: `application/vnd.openx
 | `entidad_nombre` | String | Contracting entity name |
 | `entidad_nit` | String | Entity tax ID |
 | `dependencia` | String | Office/department |
-| `supervisor_nombre` | String | Supervisor name |
-| `supervisor_cargo` | String | Supervisor position |
+| `ordenador_nombre` | String | Ordenador del gasto name |
+| `ordenador_cargo` | String | Ordenador del gasto position |
 | `generation_context` | JSON | Extra metadata for generation |
 | `is_active` | Boolean | Soft delete flag |
 

@@ -68,8 +68,8 @@ def make_contract_data(contractor_id: str, **overrides) -> dict:
         "entidad_nombre": "Alcaldia Municipal de Prueba",
         "entidad_nit": "800100200-1",
         "dependencia": "Secretaria de Infraestructura",
-        "supervisor_nombre": "Carlos Rodriguez",
-        "supervisor_cargo": "Secretario de Infraestructura",
+        "ordenador_nombre": "Carlos Rodriguez",
+        "ordenador_cargo": "Secretario de Infraestructura",
     }
     data.update(overrides)
     return data

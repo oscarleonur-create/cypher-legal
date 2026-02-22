@@ -34,6 +34,7 @@ class Settings(BaseSettings):
     # Contract generation
     CLAUDE_GENERATION_MODEL: str = "claude-sonnet-4-20250514"
     TEMPLATES_DIR: Path = Path(__file__).parent / "generation" / "templates"
+    FORMATS_DIR: Path = Path(__file__).parent.parent / "formats"
 
     # Alert thresholds (days before expiration)
     ALERT_THRESHOLDS: list[int] = [30, 15, 7, 1]

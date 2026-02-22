@@ -1,6 +1,7 @@
 """DOCX rendering engine.
 
 - render_template: Renders a .docx Jinja2 template using docxtpl.
+- render_format_template: Renders an entity-specific format template with context.
 - render_from_text: Creates a .docx from structured text sections using python-docx.
 """
 
@@ -8,6 +9,7 @@ from __future__ import annotations
 
 import io
 import logging
+from pathlib import Path
 from typing import Any
 
 from docx import Document
@@ -32,6 +34,35 @@ def render_template(template_name: str, context: dict[str, Any]) -> bytes:
     buffer = io.BytesIO()
     tpl.save(buffer)
     return buffer.getvalue()
+
+
+def render_format_template(template_path: Path, context: dict[str, Any]) -> bytes:
+    """Render an entity-specific format DOCX template with the given context."""
+    if not template_path.exists():
+        raise FileNotFoundError(f"Format template not found: {template_path}")
+
+    tpl = DocxTemplate(str(template_path))
+    tpl.render(context)
+
+    buffer = io.BytesIO()
+    tpl.save(buffer)
+    return buffer.getvalue()
+
+
+def get_template_variables(template_path: Path) -> set[str]:
+    """Extract Jinja2 variable names from a DOCX template."""
+    if not template_path.exists():
+        return set()
+
+    tpl = DocxTemplate(str(template_path))
+    # docxtpl exposes undeclared variables
+    try:
+        variables = tpl.get_undeclared_template_variables()
+    except Exception:
+        logger.warning("Could not extract variables from %s", template_path)
+        variables = set()
+
+    return variables
 
 
 def render_from_text(

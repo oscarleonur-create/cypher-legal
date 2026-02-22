@@ -45,8 +45,8 @@ class ContractCreate(BaseModel):
     entidad_nombre: str | None = None
     entidad_nit: str | None = None
     dependencia: str | None = None
-    supervisor_nombre: str | None = None
-    supervisor_cargo: str | None = None
+    ordenador_nombre: str | None = None
+    ordenador_cargo: str | None = None
     generation_context: dict | None = None
 
 
@@ -67,8 +67,8 @@ class ContractUpdate(BaseModel):
     entidad_nombre: str | None = None
     entidad_nit: str | None = None
     dependencia: str | None = None
-    supervisor_nombre: str | None = None
-    supervisor_cargo: str | None = None
+    ordenador_nombre: str | None = None
+    ordenador_cargo: str | None = None
     generation_context: dict | None = None
 
 
@@ -114,8 +114,8 @@ class ContractResponse(BaseModel):
     entidad_nombre: str | None
     entidad_nit: str | None
     dependencia: str | None
-    supervisor_nombre: str | None
-    supervisor_cargo: str | None
+    ordenador_nombre: str | None
+    ordenador_cargo: str | None
     generation_context: dict | None
     is_active: bool
     created_at: datetime

@@ -1,7 +1,7 @@
 """Run the full contract generation pipeline using the Quintero CV reference.
 
-Uploads the hoja de vida, creates work experiences, then generates all documents
-so AI prompts can reference the contractor's dossier.
+Uploads the hoja de vida PDF, triggers extraction to auto-populate the contractor
+profile and work experiences, then generates all contract documents.
 
 Usage: python scripts/run_pipeline_cv.py
 """
@@ -85,27 +85,18 @@ async def main():
         total_output_tokens = 0
         total_api_time = 0
 
-        # ── 1. Create contractor (from CV data) ──
+        # ── 1. Create contractor (minimal — profile will be auto-populated from CV) ──
         print("\n" + "-" * 70)
         contractor_data = {
             "cedula_number": "1098806004",
             "first_name": "Juan Sebastián",
             "last_name": "Quintero Pinzón",
             "email": "quinteropinzon1204@gmail.com",
-            "phone": "3138620682",
-            "city": "Bucaramanga",
-            "department": "Santander",
-            "address": "CR 29 51 07 ED ZARDOYA AP 502 BRR SOTOMAYOR, Bucaramanga",
-            "profession": "Bachiller Académico",
-            "specializations": [
-                "Atención y Servicio al Cliente (SENA)",
-                "Excel Intermedio (SENA)",
-            ],
         }
         resp = await client.post("/api/v1/contractors", json=contractor_data)
         assert resp.status_code == 201, f"Create contractor failed: {resp.text}"
         contractor_id = resp.json()["id"]
-        print(f"  [1] Contractor: Juan Sebastián Quintero Pinzón (ID: {contractor_id[:8]}...)")
+        print(f"  [1] Contractor created (minimal): {contractor_id[:8]}...")
 
         # ── 2. Upload hoja de vida PDF ──
         print(f"  [2] Uploading hoja de vida ({CV_PDF_PATH.stat().st_size // 1024}KB)...")
@@ -120,130 +111,41 @@ async def main():
         hv_doc_id = resp.json()["document"]["id"]
         print(f"      Document ID: {hv_doc_id[:8]}...")
 
-        # ── 3. Create work experiences (from CV extraction) ──
-        print("  [3] Creating work experiences from CV...")
-        work_experiences = [
-            {
-                "entity_name": "Almacén y Ferretería El Vapor",
-                "entity_nit": "5546603-3",
-                "position_title": "Auxiliar Contable y Jefe de Cartera",
-                "contract_object": "Gestión de cobranza, planificación de estrategias de mantenimiento de cartera de crédito, análisis de cartera vencida, auxiliar contable y de archivo",
-                "start_date": "2017-01-01",
-                "end_date": "2017-11-27",
-                "duration_months": 11,
-                "keywords": ["contable", "cartera", "archivo"],
-            },
-            {
-                "entity_name": "TempoGold E.S.T. S.A.S.",
-                "entity_nit": "900831878-1",
-                "position_title": "Auxiliar de Temporada",
-                "start_date": "2017-12-15",
-                "end_date": "2017-12-24",
-                "duration_months": 1,
-                "keywords": ["temporal"],
-            },
-            {
-                "entity_name": "TempoGold E.S.T. S.A.S.",
-                "entity_nit": "900831878-1",
-                "position_title": "Asesor Integral",
-                "start_date": "2020-12-05",
-                "end_date": "2020-12-24",
-                "duration_months": 1,
-                "keywords": ["asesor", "temporal"],
-            },
-            {
-                "entity_name": "TeamWorking S.A.S. (Cámara de Comercio de Bucaramanga)",
-                "entity_nit": "901002452-3",
-                "position_title": "Auxiliar para Atención del Canal Virtual",
-                "contract_object": "Funcionario en Misión para atención al canal virtual de la Cámara de Comercio de Bucaramanga",
-                "contract_value": "1117172.00",
-                "start_date": "2022-03-01",
-                "end_date": "2022-03-31",
-                "duration_months": 1,
-                "keywords": ["atención", "canal virtual", "cámara de comercio"],
-            },
-            {
-                "entity_name": "Cooperativa de Transportadores del Sur COTRASUR",
-                "entity_nit": "890200219-3",
-                "position_title": "Auxiliar Contable",
-                "start_date": "2023-04-01",
-                "end_date": "2023-06-30",
-                "duration_months": 3,
-                "keywords": ["contable", "cooperativa"],
-            },
-            {
-                "entity_name": "Área Metropolitana de Bucaramanga",
-                "entity_nit": "890210581-8",
-                "entity_type": "public",
-                "position_title": "Apoyo a la Gestión - Atención al Usuario",
-                "contract_object": "Prestación de servicios de apoyo a la gestión para atención al usuario externo, recepción y radicación de correspondencia remitida al AMB",
-                "contract_number": "000354 de 2024",
-                "contract_value": "4400000.00",
-                "start_date": "2024-05-27",
-                "end_date": "2024-07-27",
-                "duration_months": 2,
-                "keywords": ["gestión", "atención al usuario", "correspondencia"],
-            },
-            {
-                "entity_name": "Área Metropolitana de Bucaramanga",
-                "entity_nit": "890210581-8",
-                "entity_type": "public",
-                "position_title": "Apoyo a la Gestión - Atención al Usuario",
-                "contract_object": "Prestación de servicios de apoyo a la gestión para atención al usuario externo, recepción y radicación de correspondencia remitida al AMB",
-                "contract_number": "000739 de 2024",
-                "contract_value": "5353333.00",
-                "start_date": "2024-10-16",
-                "end_date": "2024-12-30",
-                "duration_months": 3,
-                "keywords": ["gestión", "atención al usuario", "correspondencia"],
-            },
-            {
-                "entity_name": "Área Metropolitana de Bucaramanga",
-                "entity_nit": "890210581-8",
-                "entity_type": "public",
-                "position_title": "Apoyo a la Gestión - Atención al Usuario",
-                "contract_object": "Prestación de servicios de apoyo a la gestión para atención al usuario externo, recepción y radicación de correspondencia remitida al AMB",
-                "contract_number": "000013 de 2025",
-                "contract_value": "10000000.00",
-                "start_date": "2025-01-23",
-                "end_date": "2025-05-23",
-                "duration_months": 4,
-                "keywords": ["gestión", "atención al usuario"],
-            },
-            {
-                "entity_name": "Área Metropolitana de Bucaramanga",
-                "entity_nit": "890210581-8",
-                "entity_type": "public",
-                "position_title": "Apoyo a la Gestión - Atención al Usuario",
-                "contract_object": "Prestación de servicios de apoyo a la gestión para atención al usuario externo, recepción y radicación de correspondencia remitida al AMB",
-                "contract_number": "000401 de 2025",
-                "contract_value": "7500000.00",
-                "start_date": "2025-06-12",
-                "end_date": "2025-09-12",
-                "duration_months": 3,
-                "keywords": ["gestión", "atención al usuario"],
-            },
-            {
-                "entity_name": "Área Metropolitana de Bucaramanga",
-                "entity_nit": "890210581-8",
-                "entity_type": "public",
-                "position_title": "Apoyo a la Gestión - Catastro",
-                "contract_object": "Prestación de servicios de apoyo a la gestión para apoyar las actividades de Catastro del AMB",
-                "contract_number": "000748 de 2025",
-                "contract_value": "9000000.00",
-                "start_date": "2025-09-24",
-                "end_date": "2025-12-24",
-                "duration_months": 3,
-                "keywords": ["gestión", "catastro"],
-            },
-        ]
-        for we in work_experiences:
-            resp = await client.post(
-                f"/api/v1/contractors/{contractor_id}/experiences",
-                json=we,
-            )
-            assert resp.status_code == 201, f"Create WE failed: {resp.text}"
-        print(f"      Created {len(work_experiences)} work experiences")
+        # ── 3. Trigger extraction → auto-populates contractor + work experiences ──
+        print("  [3] Triggering CV extraction (CLAUDE API)...")
+        t0 = time.monotonic()
+        resp = await client.post(f"/api/v1/documents/{hv_doc_id}/extract")
+        elapsed = int((time.monotonic() - t0) * 1000)
+        assert resp.status_code in (200, 201), f"Extraction failed: {resp.text}"
+        extraction = resp.json()
+        ext_in_tok = extraction.get("claude_input_tokens", 0) or 0
+        ext_out_tok = extraction.get("claude_output_tokens", 0) or 0
+        ext_api_ms = extraction.get("processing_time_ms", 0) or 0
+        total_input_tokens += ext_in_tok
+        total_output_tokens += ext_out_tok
+        total_api_time += ext_api_ms
+        print(f"      Extraction completed ({fmt_time(elapsed)})")
+        print(f"      Tokens: {ext_in_tok:,} in / {ext_out_tok:,} out")
+
+        # Verify auto-populated contractor profile
+        contractor_resp = await client.get(f"/api/v1/contractors/{contractor_id}")
+        assert contractor_resp.status_code == 200
+        contractor_info = contractor_resp.json()
+        print(f"      Auto-populated profile:")
+        print(f"        Profession:  {contractor_info.get('profession', '(empty)')}")
+        print(f"        City:        {contractor_info.get('city', '(empty)')}")
+        print(f"        Phone:       {contractor_info.get('phone', '(empty)')}")
+        print(f"        Specializations: {contractor_info.get('specializations', [])}")
+
+        # Verify auto-created work experiences
+        we_resp = await client.get(f"/api/v1/contractors/{contractor_id}/experiences")
+        assert we_resp.status_code == 200
+        we_list = we_resp.json()
+        print(f"      Auto-created work experiences: {len(we_list)}")
+        for we in we_list[:3]:
+            print(f"        - {we['entity_name']}: {we['position_title']}")
+        if len(we_list) > 3:
+            print(f"        ... and {len(we_list) - 3} more")
 
         # ── 4. Create contract (tailored to this contractor's profile) ──
         contract_data = {
@@ -281,8 +183,8 @@ async def main():
             "entidad_nombre": "Área Metropolitana de Bucaramanga",
             "entidad_nit": "890210581-8",
             "dependencia": "Secretaría General",
-            "supervisor_nombre": "Gerson Vega Vargas",
-            "supervisor_cargo": "Secretario General",
+            "ordenador_nombre": "Gerson Vega Vargas",
+            "ordenador_cargo": "Secretario General",
         }
         resp = await client.post("/api/v1/contracts", json=contract_data)
         assert resp.status_code == 201, f"Create contract failed: {resp.text}"

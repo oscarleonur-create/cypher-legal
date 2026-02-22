@@ -50,8 +50,8 @@ class Contract(UUIDMixin, TimestampMixin, Base):
     entidad_nombre: Mapped[str | None] = mapped_column(String(300))
     entidad_nit: Mapped[str | None] = mapped_column(String(20))
     dependencia: Mapped[str | None] = mapped_column(String(300))
-    supervisor_nombre: Mapped[str | None] = mapped_column(String(300))
-    supervisor_cargo: Mapped[str | None] = mapped_column(String(300))
+    ordenador_nombre: Mapped[str | None] = mapped_column(String(300))
+    ordenador_cargo: Mapped[str | None] = mapped_column(String(300))
     generation_context: Mapped[dict | None] = mapped_column(JSONType())
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
 

@@ -1,11 +1,30 @@
 from __future__ import annotations
 
+import io
 from unittest.mock import AsyncMock, patch
 
 import pytest
 from httpx import AsyncClient
 
 from tests.factories import make_contract_data, make_contractor_data
+
+MOCK_AI_RESULT = {
+    "ai_content": {"justificacion_necesidad": "mock text"},
+    "content_bytes": b"PK\x03\x04mock docx content",
+    "model": "claude-sonnet-4-20250514",
+    "input_tokens": 100,
+    "output_tokens": 200,
+    "processing_time_ms": 500,
+}
+
+
+def _mock_claude():
+    """Patch Claude AI generation with a mock."""
+    return patch(
+        "app.generation.claude_generator.generate_document_content",
+        new_callable=AsyncMock,
+        return_value=MOCK_AI_RESULT,
+    )
 
 
 async def _create_contractor(client: AsyncClient) -> str:
@@ -130,7 +149,7 @@ async def test_contract_status_initial(client: AsyncClient):
     assert any("requerimiento_tecnico" in s for s in body["next_steps"])
 
 
-# --- Document Generation (static templates) ---
+# --- Document Generation (all via Claude AI) ---
 
 
 @pytest.mark.asyncio
@@ -139,15 +158,16 @@ async def test_generate_requerimiento_tecnico(client: AsyncClient):
     create_resp = await client.post("/api/v1/contracts", json=make_contract_data(cid))
     contract_id = create_resp.json()["id"]
 
-    resp = await client.post(
-        f"/api/v1/contracts/{contract_id}/documents/requerimiento_tecnico/generate",
-        json={},
-    )
+    with _mock_claude():
+        resp = await client.post(
+            f"/api/v1/contracts/{contract_id}/documents/requerimiento_tecnico/generate",
+            json={},
+        )
     assert resp.status_code == 201
     body = resp.json()
     assert body["contract_document"]["contract_doc_type"] == "requerimiento_tecnico"
     assert body["contract_document"]["generation_status"] == "completed"
-    assert body["contract_document"]["generation_method"] == "static_template"
+    assert body["contract_document"]["generation_method"] == "claude_ai"
 
 
 @pytest.mark.asyncio
@@ -158,10 +178,11 @@ async def test_generate_respects_dependencies(client: AsyncClient):
     contract_id = create_resp.json()["id"]
 
     # Try to generate solicitud_cdp without requerimiento_tecnico
-    resp = await client.post(
-        f"/api/v1/contracts/{contract_id}/documents/solicitud_cdp/generate",
-        json={"rubro_presupuestal": "2.3.2.02.02.009", "fuente_financiacion": "inversion"},
-    )
+    with _mock_claude():
+        resp = await client.post(
+            f"/api/v1/contracts/{contract_id}/documents/solicitud_cdp/generate",
+            json={"rubro_presupuestal": "2.3.2.02.02.009", "fuente_financiacion": "inversion"},
+        )
     assert resp.status_code == 400
     assert "Missing required documents" in resp.json()["error"]
 
@@ -174,16 +195,18 @@ async def test_generate_solicitud_cdp_after_requerimiento(client: AsyncClient):
     contract_id = create_resp.json()["id"]
 
     # Generate requerimiento first
-    await client.post(
-        f"/api/v1/contracts/{contract_id}/documents/requerimiento_tecnico/generate",
-        json={},
-    )
+    with _mock_claude():
+        await client.post(
+            f"/api/v1/contracts/{contract_id}/documents/requerimiento_tecnico/generate",
+            json={},
+        )
 
     # Now solicitud_cdp should work
-    resp = await client.post(
-        f"/api/v1/contracts/{contract_id}/documents/solicitud_cdp/generate",
-        json={"fuente_financiacion": "inversion"},
-    )
+    with _mock_claude():
+        resp = await client.post(
+            f"/api/v1/contracts/{contract_id}/documents/solicitud_cdp/generate",
+            json={"fuente_financiacion": "inversion"},
+        )
     assert resp.status_code == 201
     assert resp.json()["contract_document"]["contract_doc_type"] == "solicitud_cdp"
 
@@ -210,17 +233,19 @@ async def test_duplicate_generation_blocked(client: AsyncClient):
     contract_id = create_resp.json()["id"]
 
     # Generate requerimiento
-    resp1 = await client.post(
-        f"/api/v1/contracts/{contract_id}/documents/requerimiento_tecnico/generate",
-        json={},
-    )
+    with _mock_claude():
+        resp1 = await client.post(
+            f"/api/v1/contracts/{contract_id}/documents/requerimiento_tecnico/generate",
+            json={},
+        )
     assert resp1.status_code == 201
 
     # Try again without force
-    resp2 = await client.post(
-        f"/api/v1/contracts/{contract_id}/documents/requerimiento_tecnico/generate",
-        json={},
-    )
+    with _mock_claude():
+        resp2 = await client.post(
+            f"/api/v1/contracts/{contract_id}/documents/requerimiento_tecnico/generate",
+            json={},
+        )
     assert resp2.status_code == 400
     assert "already exists" in resp2.json()["error"]
 
@@ -232,16 +257,18 @@ async def test_regenerate_endpoint(client: AsyncClient):
     contract_id = create_resp.json()["id"]
 
     # Generate requerimiento
-    await client.post(
-        f"/api/v1/contracts/{contract_id}/documents/requerimiento_tecnico/generate",
-        json={},
-    )
+    with _mock_claude():
+        await client.post(
+            f"/api/v1/contracts/{contract_id}/documents/requerimiento_tecnico/generate",
+            json={},
+        )
 
     # Regenerate via dedicated endpoint
-    resp = await client.post(
-        f"/api/v1/contracts/{contract_id}/documents/requerimiento_tecnico/regenerate",
-        json={},
-    )
+    with _mock_claude():
+        resp = await client.post(
+            f"/api/v1/contracts/{contract_id}/documents/requerimiento_tecnico/regenerate",
+            json={},
+        )
     assert resp.status_code == 201
 
 
@@ -254,10 +281,11 @@ async def test_list_contract_documents(client: AsyncClient):
     create_resp = await client.post("/api/v1/contracts", json=make_contract_data(cid))
     contract_id = create_resp.json()["id"]
 
-    await client.post(
-        f"/api/v1/contracts/{contract_id}/documents/requerimiento_tecnico/generate",
-        json={},
-    )
+    with _mock_claude():
+        await client.post(
+            f"/api/v1/contracts/{contract_id}/documents/requerimiento_tecnico/generate",
+            json={},
+        )
 
     resp = await client.get(f"/api/v1/contracts/{contract_id}/documents")
     assert resp.status_code == 200
@@ -271,10 +299,11 @@ async def test_get_specific_contract_document(client: AsyncClient):
     create_resp = await client.post("/api/v1/contracts", json=make_contract_data(cid))
     contract_id = create_resp.json()["id"]
 
-    await client.post(
-        f"/api/v1/contracts/{contract_id}/documents/requerimiento_tecnico/generate",
-        json={},
-    )
+    with _mock_claude():
+        await client.post(
+            f"/api/v1/contracts/{contract_id}/documents/requerimiento_tecnico/generate",
+            json={},
+        )
 
     resp = await client.get(f"/api/v1/contracts/{contract_id}/documents/requerimiento_tecnico")
     assert resp.status_code == 200
@@ -287,10 +316,11 @@ async def test_download_contract_document(client: AsyncClient):
     create_resp = await client.post("/api/v1/contracts", json=make_contract_data(cid))
     contract_id = create_resp.json()["id"]
 
-    await client.post(
-        f"/api/v1/contracts/{contract_id}/documents/requerimiento_tecnico/generate",
-        json={},
-    )
+    with _mock_claude():
+        await client.post(
+            f"/api/v1/contracts/{contract_id}/documents/requerimiento_tecnico/generate",
+            json={},
+        )
 
     resp = await client.get(
         f"/api/v1/contracts/{contract_id}/documents/requerimiento_tecnico/download"
@@ -309,10 +339,11 @@ async def test_status_progresses_after_generation(client: AsyncClient):
     contract_id = create_resp.json()["id"]
 
     # Generate requerimiento
-    await client.post(
-        f"/api/v1/contracts/{contract_id}/documents/requerimiento_tecnico/generate",
-        json={},
-    )
+    with _mock_claude():
+        await client.post(
+            f"/api/v1/contracts/{contract_id}/documents/requerimiento_tecnico/generate",
+            json={},
+        )
 
     # Check status
     status_resp = await client.get(f"/api/v1/contracts/{contract_id}/status")
@@ -330,24 +361,27 @@ async def test_status_only_advances_forward(client: AsyncClient):
     contract_id = create_resp.json()["id"]
 
     # Generate requerimiento -> status = requerimiento
-    await client.post(
-        f"/api/v1/contracts/{contract_id}/documents/requerimiento_tecnico/generate",
-        json={},
-    )
+    with _mock_claude():
+        await client.post(
+            f"/api/v1/contracts/{contract_id}/documents/requerimiento_tecnico/generate",
+            json={},
+        )
     # Generate solicitud_cdp -> status = cdp_solicitado
-    await client.post(
-        f"/api/v1/contracts/{contract_id}/documents/solicitud_cdp/generate",
-        json={"fuente_financiacion": "inversion"},
-    )
+    with _mock_claude():
+        await client.post(
+            f"/api/v1/contracts/{contract_id}/documents/solicitud_cdp/generate",
+            json={"fuente_financiacion": "inversion"},
+        )
 
     status_resp = await client.get(f"/api/v1/contracts/{contract_id}/status")
     assert status_resp.json()["status"] == "cdp_solicitado"
 
     # Regenerate requerimiento — status should NOT go back to "requerimiento"
-    await client.post(
-        f"/api/v1/contracts/{contract_id}/documents/requerimiento_tecnico/regenerate",
-        json={},
-    )
+    with _mock_claude():
+        await client.post(
+            f"/api/v1/contracts/{contract_id}/documents/requerimiento_tecnico/regenerate",
+            json={},
+        )
     status_resp2 = await client.get(f"/api/v1/contracts/{contract_id}/status")
     assert status_resp2.json()["status"] == "cdp_solicitado"
 
@@ -362,23 +396,14 @@ async def test_attach_document(client: AsyncClient):
     create_resp = await client.post("/api/v1/contracts", json=make_contract_data(cid))
     contract_id = create_resp.json()["id"]
 
-    # Generate requerimiento first (CDP depends on requerimiento via solicitud_cdp path,
-    # but estudios_sector depends on estudios_previos which depends on requerimiento)
-    await client.post(
-        f"/api/v1/contracts/{contract_id}/documents/requerimiento_tecnico/generate",
-        json={},
-    )
-
-    # Upload a document to attach as estudios_sector (after estudios_previos)
-    # First we need estudios_previos for estudios_sector dependency.
-    # Instead, let's upload a document and attach it as CDP (no deps besides being uploaded type)
-    # Actually CDP has no dependencies in DOCUMENT_DEPENDENCIES since it's not listed
-    # Let's attach as estudios_sector — needs estudios_previos first.
-    # Let's just use a mock approach: upload a doc, then attach as a type with met deps.
+    # Generate requerimiento first (dependency for estudios_previos)
+    with _mock_claude():
+        await client.post(
+            f"/api/v1/contracts/{contract_id}/documents/requerimiento_tecnico/generate",
+            json={},
+        )
 
     # Upload a document for the contractor
-    import io
-
     file_content = b"test document content"
     files = {"file": ("test.pdf", io.BytesIO(file_content), "application/pdf")}
     upload_resp = await client.post(
@@ -390,19 +415,7 @@ async def test_attach_document(client: AsyncClient):
     document_id = upload_resp.json()["document"]["id"]
 
     # Need estudios_previos before we can attach estudios_sector.
-    # Generate estudios_previos (AI type) — mock the Claude call.
-    mock_result = {
-        "content_bytes": b"PK\x03\x04mock docx content",
-        "model": "claude-sonnet-4-20250514",
-        "input_tokens": 100,
-        "output_tokens": 200,
-        "processing_time_ms": 500,
-    }
-    with patch(
-        "app.generation.claude_generator.generate_document_content",
-        new_callable=AsyncMock,
-        return_value=mock_result,
-    ):
+    with _mock_claude():
         resp = await client.post(
             f"/api/v1/contracts/{contract_id}/documents/estudios_previos/generate",
             json={},
@@ -429,8 +442,6 @@ async def test_attach_rejects_missing_dependencies(client: AsyncClient):
     contract_id = create_resp.json()["id"]
 
     # Upload a document
-    import io
-
     files = {"file": ("test.pdf", io.BytesIO(b"content"), "application/pdf")}
     upload_resp = await client.post(
         f"/api/v1/contractors/{cid}/documents",
@@ -474,24 +485,13 @@ async def test_ai_generation_mocked(client: AsyncClient):
     contract_id = create_resp.json()["id"]
 
     # Generate requerimiento first (dependency for estudios_previos)
-    await client.post(
-        f"/api/v1/contracts/{contract_id}/documents/requerimiento_tecnico/generate",
-        json={},
-    )
+    with _mock_claude():
+        await client.post(
+            f"/api/v1/contracts/{contract_id}/documents/requerimiento_tecnico/generate",
+            json={},
+        )
 
-    mock_result = {
-        "content_bytes": b"PK\x03\x04mock docx",
-        "model": "claude-sonnet-4-20250514",
-        "input_tokens": 500,
-        "output_tokens": 1000,
-        "processing_time_ms": 2000,
-    }
-
-    with patch(
-        "app.generation.claude_generator.generate_document_content",
-        new_callable=AsyncMock,
-        return_value=mock_result,
-    ):
+    with _mock_claude():
         resp = await client.post(
             f"/api/v1/contracts/{contract_id}/documents/estudios_previos/generate",
             json={},
@@ -500,9 +500,9 @@ async def test_ai_generation_mocked(client: AsyncClient):
     body = resp.json()
     assert body["contract_document"]["generation_method"] == "claude_ai"
     assert body["contract_document"]["claude_model_used"] == "claude-sonnet-4-20250514"
-    assert body["contract_document"]["claude_input_tokens"] == 500
-    assert body["contract_document"]["claude_output_tokens"] == 1000
-    assert body["contract_document"]["processing_time_ms"] == 2000
+    assert body["contract_document"]["claude_input_tokens"] == 100
+    assert body["contract_document"]["claude_output_tokens"] == 200
+    assert body["contract_document"]["processing_time_ms"] == 500
 
 
 # --- Phase Auto-Advancement ---
@@ -516,40 +516,28 @@ async def test_phase_advances_to_contractual(client: AsyncClient):
     create_resp = await client.post("/api/v1/contracts", json=data)
     contract_id = create_resp.json()["id"]
 
-    # 1. requerimiento_tecnico (static)
-    await client.post(
-        f"/api/v1/contracts/{contract_id}/documents/requerimiento_tecnico/generate",
-        json={},
-    )
+    # 1. requerimiento_tecnico (AI)
+    with _mock_claude():
+        await client.post(
+            f"/api/v1/contracts/{contract_id}/documents/requerimiento_tecnico/generate",
+            json={},
+        )
 
-    # 2. solicitud_cdp (static)
-    await client.post(
-        f"/api/v1/contracts/{contract_id}/documents/solicitud_cdp/generate",
-        json={"fuente_financiacion": "inversion"},
-    )
-
-    mock_result = {
-        "content_bytes": b"PK\x03\x04mock",
-        "model": "claude-sonnet-4-20250514",
-        "input_tokens": 100,
-        "output_tokens": 200,
-        "processing_time_ms": 500,
-    }
+    # 2. solicitud_cdp (AI)
+    with _mock_claude():
+        await client.post(
+            f"/api/v1/contracts/{contract_id}/documents/solicitud_cdp/generate",
+            json={"fuente_financiacion": "inversion"},
+        )
 
     # 3. estudios_previos (AI)
-    with patch(
-        "app.generation.claude_generator.generate_document_content",
-        new_callable=AsyncMock,
-        return_value=mock_result,
-    ):
+    with _mock_claude():
         await client.post(
             f"/api/v1/contracts/{contract_id}/documents/estudios_previos/generate",
             json={},
         )
 
     # 4. estudios_sector (uploaded — attach)
-    import io
-
     files = {"file": ("sector.pdf", io.BytesIO(b"sector content"), "application/pdf")}
     upload_resp = await client.post(
         f"/api/v1/contractors/{cid}/documents",
@@ -567,11 +555,7 @@ async def test_phase_advances_to_contractual(client: AsyncClient):
     assert status_resp.json()["phase"] == "pre_contractual"
 
     # 5. certificado_inexistencia (AI)
-    with patch(
-        "app.generation.claude_generator.generate_document_content",
-        new_callable=AsyncMock,
-        return_value=mock_result,
-    ):
+    with _mock_claude():
         await client.post(
             f"/api/v1/contracts/{contract_id}/documents/certificado_inexistencia/generate",
             json={},

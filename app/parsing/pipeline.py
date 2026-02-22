@@ -97,6 +97,14 @@ async def run_extraction_pipeline(
             document_type=doc_type,
         )
 
+        # Step 6b: Auto-populate contractor profile + work experiences from hoja de vida
+        await extraction_service.auto_populate_from_hoja_de_vida(
+            db=db,
+            document=document,
+            data=result["data"],
+            document_type=doc_type,
+        )
+
         await db.flush()
 
         # Step 7: Emit event

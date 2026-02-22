@@ -4,11 +4,12 @@ Runs the complete contract workflow from contractor creation
 through all 8 document types in dependency order, verifying:
 - Status progression at each step
 - Phase auto-advancement (pre_contractual -> contractual)
-- Document generation (static templates + mocked AI)
+- Document generation (all 7 generatable types via mocked AI)
 - Document attachment (uploaded types)
 - Download of generated DOCX files
 - Regeneration of existing documents
 - Final status endpoint accuracy
+- Fallback to plain DOCX when no entity format exists
 """
 
 from __future__ import annotations
@@ -22,6 +23,10 @@ from httpx import AsyncClient
 from tests.factories import make_contract_data, make_contractor_data
 
 MOCK_AI_RESULT = {
+    "ai_content": {
+        "justificacion_necesidad": "Texto de justificación mock",
+        "descripcion_perfil": "Perfil mock",
+    },
     "content_bytes": b"PK\x03\x04mock docx content bytes for testing",
     "model": "claude-sonnet-4-20250514",
     "input_tokens": 800,
@@ -60,16 +65,16 @@ async def _upload_document(client: AsyncClient, contractor_id: str, title: str) 
 @pytest.mark.asyncio
 async def test_full_contract_pipeline(client: AsyncClient):
     """
-    End-to-end pipeline:
+    End-to-end pipeline — all 7 generatable doc types use Claude AI:
       1. Create contractor
       2. Create contract (draft)
-      3. Generate requerimiento_tecnico      (static)  -> status: requerimiento
-      4. Generate solicitud_cdp              (static)  -> status: cdp_solicitado
+      3. Generate requerimiento_tecnico      (AI mock) -> status: requerimiento
+      4. Generate solicitud_cdp              (AI mock) -> status: cdp_solicitado
       5. Generate estudios_previos           (AI mock) -> status: estudios_previos
       6. Attach  estudios_sector             (upload)  -> status: estudios_sector
       7. Generate certificado_inexistencia   (AI mock) -> status: inexistencia
          --- at this point, phase -> contractual ---
-      8. Generate invitacion                 (static)  -> status: invitacion
+      8. Generate invitacion                 (AI mock) -> status: invitacion
       9. Generate certificado_idoneidad      (AI mock) -> status: idoneidad
      10. Generate minuta                     (AI mock) -> status: minuta
     """
@@ -89,8 +94,8 @@ async def test_full_contract_pipeline(client: AsyncClient):
         entidad_nombre="Alcaldía Municipal de Ejemplo",
         entidad_nit="800100200-1",
         dependencia="Secretaría de Infraestructura",
-        supervisor_nombre="Carlos Rodriguez",
-        supervisor_cargo="Secretario de Infraestructura",
+        ordenador_nombre="Carlos Rodriguez",
+        ordenador_cargo="Secretario de Infraestructura",
     )
     resp = await client.post("/api/v1/contracts", json=contract_data)
     assert resp.status_code == 201
@@ -110,17 +115,20 @@ async def test_full_contract_pipeline(client: AsyncClient):
     print(f"    Missing docs: {len(status['missing_documents'])}")
     print(f"    Next steps: {status['next_steps']}")
 
-    # ── Step 3: Generate requerimiento_tecnico (static template) ──
-    resp = await client.post(
-        f"/api/v1/contracts/{contract_id}/documents/requerimiento_tecnico/generate",
-        json={},
-    )
-    assert resp.status_code == 201
+    # ── Step 3: Generate requerimiento_tecnico (AI — mocked) ──
+    with _mock_claude() as mock_gen:
+        resp = await client.post(
+            f"/api/v1/contracts/{contract_id}/documents/requerimiento_tecnico/generate",
+            json={},
+        )
+        assert resp.status_code == 201
+        mock_gen.assert_called_once()
     doc = resp.json()["contract_document"]
     assert doc["contract_doc_type"] == "requerimiento_tecnico"
-    assert doc["generation_method"] == "static_template"
+    assert doc["generation_method"] == "claude_ai"
     assert doc["generation_status"] == "completed"
-    print(f"\n[3] requerimiento_tecnico generated (static)")
+    assert doc["claude_model_used"] == "claude-sonnet-4-20250514"
+    print(f"\n[3] requerimiento_tecnico generated (AI mocked)")
     print(f"    Method: {doc['generation_method']}  Status: {doc['generation_status']}")
 
     status = (await client.get(f"/api/v1/contracts/{contract_id}/status")).json()
@@ -136,15 +144,17 @@ async def test_full_contract_pipeline(client: AsyncClient):
     assert len(dl_resp.content) > 0
     print(f"    Download: {len(dl_resp.content)} bytes, type={dl_resp.headers.get('content-type', '')[:40]}")
 
-    # ── Step 4: Generate solicitud_cdp (static template) ──
-    resp = await client.post(
-        f"/api/v1/contracts/{contract_id}/documents/solicitud_cdp/generate",
-        json={},
-    )
-    assert resp.status_code == 201
+    # ── Step 4: Generate solicitud_cdp (AI — mocked) ──
+    with _mock_claude() as mock_gen:
+        resp = await client.post(
+            f"/api/v1/contracts/{contract_id}/documents/solicitud_cdp/generate",
+            json={},
+        )
+        assert resp.status_code == 201
+        mock_gen.assert_called_once()
     doc = resp.json()["contract_document"]
-    assert doc["generation_method"] == "static_template"
-    print(f"\n[4] solicitud_cdp generated (static)")
+    assert doc["generation_method"] == "claude_ai"
+    print(f"\n[4] solicitud_cdp generated (AI mocked)")
 
     status = (await client.get(f"/api/v1/contracts/{contract_id}/status")).json()
     assert status["status"] == "cdp_solicitado"
@@ -213,16 +223,17 @@ async def test_full_contract_pipeline(client: AsyncClient):
     print(f"    *** Phase advanced to: {status['phase']} ***")
     print(f"    Missing docs: {status['missing_documents']}")
 
-    # ── Step 8: Generate invitacion (static template) ──
-    # Invitación requires all 5 pre-contractual docs — all met now
-    resp = await client.post(
-        f"/api/v1/contracts/{contract_id}/documents/invitacion/generate",
-        json={},
-    )
-    assert resp.status_code == 201
+    # ── Step 8: Generate invitacion (AI — mocked) ──
+    with _mock_claude() as mock_gen:
+        resp = await client.post(
+            f"/api/v1/contracts/{contract_id}/documents/invitacion/generate",
+            json={},
+        )
+        assert resp.status_code == 201
+        mock_gen.assert_called_once()
     doc = resp.json()["contract_document"]
-    assert doc["generation_method"] == "static_template"
-    print(f"\n[8] invitacion generated (static)")
+    assert doc["generation_method"] == "claude_ai"
+    print(f"\n[8] invitacion generated (AI mocked)")
 
     status = (await client.get(f"/api/v1/contracts/{contract_id}/status")).json()
     assert status["status"] == "invitacion"
@@ -284,6 +295,14 @@ async def test_full_contract_pipeline(client: AsyncClient):
     for d in docs:
         print(f"    - {d['contract_doc_type']:30s} method={d['generation_method']:16s} status={d['generation_status']}")
 
+    # All 7 generated types should be claude_ai
+    generated_docs = [d for d in docs if d["generation_method"] != "uploaded"]
+    assert len(generated_docs) == 7
+    for d in generated_docs:
+        assert d["generation_method"] == "claude_ai", (
+            f"{d['contract_doc_type']} should be claude_ai, got {d['generation_method']}"
+        )
+
     # Verify final status endpoint
     final_status = (await client.get(f"/api/v1/contracts/{contract_id}/status")).json()
     # Only CDP (uploaded, not in our 8) should remain as missing
@@ -301,10 +320,11 @@ async def test_full_contract_pipeline(client: AsyncClient):
     print("-" * 70)
 
     # Regenerate requerimiento — status should NOT go backward
-    resp = await client.post(
-        f"/api/v1/contracts/{contract_id}/documents/requerimiento_tecnico/regenerate",
-        json={},
-    )
+    with _mock_claude():
+        resp = await client.post(
+            f"/api/v1/contracts/{contract_id}/documents/requerimiento_tecnico/regenerate",
+            json={},
+        )
     assert resp.status_code == 201
     print(f"\n  Regenerated requerimiento_tecnico")
 

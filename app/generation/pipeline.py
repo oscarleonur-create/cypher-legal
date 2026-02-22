@@ -1,12 +1,15 @@
 """Document generation pipeline.
 
 Orchestrates dependency validation, generation routing, storage, and status updates.
+All 7 generatable doc types use Claude AI. If an entity-specific format template
+exists, AI content is rendered into it; otherwise a plain DOCX fallback is produced.
 """
 
 from __future__ import annotations
 
 import logging
 import uuid
+from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -19,6 +22,7 @@ from app.core.contract_config import (
 from app.core.enums import ContractDocType, GenerationMethod
 from app.core.events import event_bus
 from app.exceptions import GenerationError, NotFoundError, WorkflowError
+from app.generation.format_resolver import get_format_template_path, resolve_entity_slug
 from app.models.contract import Contract, ContractDocument
 from app.models.contractor import Contractor
 from app.models.document import Document, DocumentVersion
@@ -80,7 +84,6 @@ async def generate_contract_document(
         )
 
     # 4. Check if already exists (unless force_regenerate)
-    # Ignore failed records — they don't block retries
     existing_docs = {
         cd.contract_doc_type: cd
         for cd in contract.contract_documents
@@ -117,24 +120,18 @@ async def generate_contract_document(
         old_cd = existing_docs[doc_type]
         old_doc_id = old_cd.document_id
         await db.delete(old_cd)
-        # Soft-delete the orphaned Document
         old_doc = await db.get(Document, old_doc_id)
         if old_doc:
             old_doc.is_active = False
         await db.flush()
 
-    # 8. Generate content
+    # 8. Unified generation: resolve entity format → Claude AI → render
     contract_data = _build_contract_data(contract)
     contractor_data = _build_contractor_data(contractor)
 
-    if method == GenerationMethod.STATIC_TEMPLATE:
-        content_bytes, gen_info = await _generate_static(
-            doc_type, contract_data, contractor_data, request_data
-        )
-    else:
-        content_bytes, gen_info = await _generate_ai(
-            doc_type, contract_data, contractor_data, request_data
-        )
+    content_bytes, gen_info = await _generate_ai(
+        doc_type, contract_data, contractor_data, request_data
+    )
 
     # 9. Store as Document + DocumentVersion
     filename = f"{doc_type}_{contract_id.hex[:8]}.docx"
@@ -172,7 +169,7 @@ async def generate_contract_document(
         contract_id=contract.id,
         document_id=doc.id,
         contract_doc_type=doc_type,
-        generation_method=method or GenerationMethod.CLAUDE_AI,
+        generation_method=GenerationMethod.CLAUDE_AI,
         generation_status="completed",
         claude_model_used=gen_info.get("model"),
         claude_input_tokens=gen_info.get("input_tokens"),
@@ -192,7 +189,7 @@ async def generate_contract_document(
         "contract.document_generated",
         contract_id=contract.id,
         doc_type=doc_type,
-        method=method,
+        method=GenerationMethod.CLAUDE_AI,
     )
 
     return GenerateDocumentResponse(
@@ -201,55 +198,104 @@ async def generate_contract_document(
     )
 
 
-async def _generate_static(
-    doc_type: str,
-    contract_data: dict,
-    contractor_data: dict,
-    request_data: GenerateDocumentRequest,
-) -> tuple[bytes, dict]:
-    """Generate using docxtpl static template."""
-    from app.generation.engine import render_template
-
-    template_map = {
-        ContractDocType.REQUERIMIENTO_TECNICO: "requerimiento_tecnico.docx",
-        ContractDocType.SOLICITUD_CDP: "solicitud_cdp.docx",
-        ContractDocType.INVITACION: "invitacion.docx",
-    }
-
-    template_name = template_map.get(doc_type)  # type: ignore[arg-type]
-    if not template_name:
-        raise GenerationError(f"No template defined for {doc_type}")
-
-    context = {**contract_data, "contractor": contractor_data}
-    if request_data.requisitos:
-        context["requisitos"] = request_data.requisitos
-
-    content_bytes = render_template(template_name, context)
-    return content_bytes, {}
-
-
 async def _generate_ai(
     doc_type: str,
     contract_data: dict,
     contractor_data: dict,
     request_data: GenerateDocumentRequest,
 ) -> tuple[bytes, dict]:
-    """Generate using Claude AI."""
+    """Generate using Claude AI, then render into entity format template or fallback."""
     from app.generation.claude_generator import generate_document_content
+    from app.generation.engine import render_format_template, render_from_text
 
+    # Resolve entity format template
+    entity_slug = resolve_entity_slug(contract_data.get("entidad_nombre"))
+    format_path = None
+    template_vars: list[str] | None = None
+
+    if entity_slug:
+        format_path = get_format_template_path(entity_slug, doc_type)
+        if format_path:
+            from app.generation.engine import get_template_variables
+            template_vars = list(get_template_variables(format_path))
+
+    # Call Claude AI
     result = await generate_document_content(
         doc_type=doc_type,
         contract_data=contract_data,
         contractor_data=contractor_data,
         additional_context=request_data.additional_context,
+        template_vars=template_vars,
     )
 
-    return result["content_bytes"], {
+    ai_content = result.get("ai_content") or {}
+    gen_info = {
         "model": result["model"],
         "input_tokens": result["input_tokens"],
         "output_tokens": result["output_tokens"],
         "processing_time_ms": result["processing_time_ms"],
     }
+
+    # If format template exists and AI returned JSON content, render into format
+    if format_path and ai_content:
+        context = _build_template_context(contract_data, contractor_data, ai_content)
+        try:
+            content_bytes = render_format_template(format_path, context)
+            return content_bytes, gen_info
+        except Exception:
+            logger.warning(
+                "Format template rendering failed for %s/%s, falling back to plain DOCX",
+                entity_slug, doc_type, exc_info=True,
+            )
+
+    # Fallback: if Claude already produced content_bytes (section-parsed), use that
+    if result.get("content_bytes"):
+        return result["content_bytes"], gen_info
+
+    # Last resort: render ai_content as plain DOCX sections
+    from app.generation.claude_generator import PROMPT_BUILDERS
+    builder = PROMPT_BUILDERS.get(doc_type)
+    title = builder.get_document_title(contract_data) if builder else doc_type
+    sections = [
+        {"title": k.replace("_", " ").title(), "content": str(v), "level": 1}
+        for k, v in ai_content.items()
+    ]
+    metadata = {"title": title, "subtitle": contract_data.get("entidad_nombre", "")}
+    content_bytes = render_from_text(sections, metadata)
+    return content_bytes, gen_info
+
+
+def _build_template_context(
+    contract_data: dict[str, Any],
+    contractor_data: dict[str, Any],
+    ai_content: dict[str, Any],
+) -> dict[str, Any]:
+    """Merge contract data + contractor data + AI-generated content into a single context."""
+    context: dict[str, Any] = {}
+    # Flat contract fields
+    context.update(contract_data)
+    # Contractor as nested dict
+    context["contractor"] = contractor_data
+    # Convenience shortcuts
+    context["contractor_nombre"] = (
+        f"{contractor_data.get('first_name', '')} {contractor_data.get('last_name', '')}".strip()
+    )
+    context["contractor_cedula"] = contractor_data.get("cedula_number", "")
+    context["contractor_profesion"] = contractor_data.get("profession", "")
+    context["contractor_tarjeta"] = contractor_data.get("professional_card_number", "")
+    context["contractor_email"] = contractor_data.get("email", "")
+    context["contractor_telefono"] = contractor_data.get("phone", "")
+    context["contractor_direccion"] = contractor_data.get("address", "")
+    specs = contractor_data.get("specializations") or []
+    context["contractor_especializaciones"] = ", ".join(specs) if specs else "N/A"
+    # Obligaciones as formatted text
+    obligaciones = contract_data.get("obligaciones") or []
+    context["obligaciones_texto"] = "\n".join(
+        f"{i + 1}. {o}" for i, o in enumerate(obligaciones)
+    )
+    # AI-generated prose fields
+    context.update(ai_content)
+    return context
 
 
 def _build_contract_data(contract: Contract) -> dict:
@@ -272,8 +318,8 @@ def _build_contract_data(contract: Contract) -> dict:
         "entidad_nombre": contract.entidad_nombre,
         "entidad_nit": contract.entidad_nit,
         "dependencia": contract.dependencia,
-        "supervisor_nombre": contract.supervisor_nombre,
-        "supervisor_cargo": contract.supervisor_cargo,
+        "ordenador_nombre": contract.ordenador_nombre,
+        "ordenador_cargo": contract.ordenador_cargo,
     }
 
 

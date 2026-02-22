@@ -11,9 +11,26 @@ def get_system_prompt() -> str:
         "contratos de prestación de servicios profesionales y de apoyo a la gestión "
         "bajo la modalidad de contratación directa (Ley 80 de 1993, Ley 1150 de 2007, "
         "Decreto 1082 de 2015). Genera documentos de estudios previos completos, "
-        "formales y técnicamente rigurosos. Usa lenguaje jurídico colombiano. "
-        "Estructura tu respuesta con secciones usando encabezados ## para cada sección."
+        "formales y técnicamente rigurosos. Usa lenguaje jurídico colombiano.\n\n"
+        "IMPORTANTE: Tu respuesta debe ser ÚNICAMENTE un objeto JSON válido, sin markdown, "
+        "sin comentarios, sin texto adicional. Solo el JSON."
     )
+
+
+def get_template_schema() -> dict[str, str]:
+    """JSON keys that Claude must fill for the format template."""
+    return {
+        "descripcion_necesidad": "Descripción detallada de la necesidad que la entidad pretende satisfacer",
+        "objeto_contratar": "Párrafo describiendo el objeto a contratar",
+        "obligaciones_contratista": "Texto detallado de obligaciones del contratista (numeradas)",
+        "obligaciones_supervisor": "Texto detallado de obligaciones del supervisor",
+        "fundamentos_juridicos": "Párrafo(s) con los fundamentos jurídicos de la contratación",
+        "analisis_sector": "Párrafo(s) con análisis del sector económico relevante",
+        "justificacion_valor": "Justificación del valor estimado del contrato",
+        "forma_pago": "Descripción de la forma de pago",
+        "analisis_riesgos": "Análisis de riesgos previsibles del contrato",
+        "garantias": "Párrafo sobre garantías aplicables (si aplica para CPS)",
+    }
 
 
 def _build_experience_summary(contractor_data: dict[str, Any]) -> str:
@@ -43,6 +60,9 @@ def build_prompt(
     obligaciones_text = "\n".join(f"- {o}" for o in obligaciones) if obligaciones else "N/A"
     experience_summary = _build_experience_summary(contractor_data)
 
+    schema = get_template_schema()
+    schema_desc = "\n".join(f'  "{k}": "{v}"' for k, v in schema.items())
+
     prompt = f"""Genera los ESTUDIOS PREVIOS para el siguiente contrato de prestación de servicios:
 
 DATOS DEL CONTRATO:
@@ -66,21 +86,14 @@ DATOS DEL CONTRATISTA:
 - Profesión: {contractor_data.get("profession", "N/A")}
 - {experience_summary}
 
-Incluye las siguientes secciones:
-1. Descripción de la necesidad que la entidad pretende satisfacer
-2. Objeto a contratar
-3. Obligaciones del contratista
-4. Obligaciones del supervisor
-5. Fundamentos jurídicos
-6. Análisis del sector (referencia)
-7. Valor estimado del contrato y justificación
-8. Plazo de ejecución
-9. Forma de pago
-10. Supervisión
-11. Análisis de riesgos
-12. Garantías (si aplica)
+Usa la experiencia laboral del contratista para justificar que el perfil es adecuado para el objeto contractual.
 
-Usa la experiencia laboral del contratista para justificar que el perfil es adecuado para el objeto contractual."""
+Responde ÚNICAMENTE con un objeto JSON con estas claves:
+{{
+{schema_desc}
+}}
+
+Cada valor debe ser un string con el texto completo y formal para esa sección."""
 
     if additional_context:
         prompt += f"\n\nCONTEXTO ADICIONAL:\n{additional_context}"

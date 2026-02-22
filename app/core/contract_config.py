@@ -30,13 +30,13 @@ DOCUMENT_DEPENDENCIES: dict[str, list[str]] = {
 
 # Generation method for each doc type
 GENERATION_METHODS: dict[str, str] = {
-    ContractDocType.REQUERIMIENTO_TECNICO: GenerationMethod.STATIC_TEMPLATE,
-    ContractDocType.SOLICITUD_CDP: GenerationMethod.STATIC_TEMPLATE,
+    ContractDocType.REQUERIMIENTO_TECNICO: GenerationMethod.CLAUDE_AI,
+    ContractDocType.SOLICITUD_CDP: GenerationMethod.CLAUDE_AI,
     ContractDocType.CDP: GenerationMethod.UPLOADED,
     ContractDocType.ESTUDIOS_PREVIOS: GenerationMethod.CLAUDE_AI,
     ContractDocType.ESTUDIOS_SECTOR: GenerationMethod.UPLOADED,
     ContractDocType.CERTIFICADO_INEXISTENCIA: GenerationMethod.CLAUDE_AI,
-    ContractDocType.INVITACION: GenerationMethod.STATIC_TEMPLATE,
+    ContractDocType.INVITACION: GenerationMethod.CLAUDE_AI,
     ContractDocType.CERTIFICADO_IDONEIDAD: GenerationMethod.CLAUDE_AI,
     ContractDocType.MINUTA: GenerationMethod.CLAUDE_AI,
 }

@@ -12,9 +12,21 @@ def get_system_prompt() -> str:
         "requerimiento técnico con la hoja de vida del contratista. El certificado "
         "debe justificar que el contratista cumple con los requisitos de idoneidad "
         "y experiencia conforme al numeral 4 del artículo 2 de la Ley 1150 de 2007. "
-        "Usa lenguaje jurídico colombiano formal. "
-        "Estructura tu respuesta con secciones usando encabezados ## para cada sección."
+        "Usa lenguaje jurídico colombiano formal.\n\n"
+        "IMPORTANTE: Tu respuesta debe ser ÚNICAMENTE un objeto JSON válido, sin markdown, "
+        "sin comentarios, sin texto adicional. Solo el JSON."
     )
+
+
+def get_template_schema() -> dict[str, str]:
+    """JSON keys that Claude must fill for the format template."""
+    return {
+        "perfil_requerido_texto": "Descripción del perfil requerido según el requerimiento técnico",
+        "analisis_hoja_vida": "Análisis detallado de la hoja de vida del contratista contrastada con el perfil",
+        "experiencia_detallada": "Detalle de la experiencia laboral del contratista y cómo cumple los requisitos",
+        "certificacion_idoneidad": "Texto formal de certificación de idoneidad y experiencia",
+        "recomendacion": "Recomendación de contratación con fundamento legal",
+    }
 
 
 def _format_work_experiences(experiences: list[dict[str, Any]]) -> str:
@@ -61,6 +73,9 @@ def build_prompt(
     work_exp_text = _format_work_experiences(contractor_data.get("work_experiences", []))
     dossier_text = _format_dossier_texts(contractor_data.get("dossier_texts", {}))
 
+    schema = get_template_schema()
+    schema_desc = "\n".join(f'  "{k}": "{v}"' for k, v in schema.items())
+
     prompt = f"""Genera un CERTIFICADO DE IDONEIDAD Y EXPERIENCIA para:
 
 PERFIL REQUERIDO (del requerimiento técnico):
@@ -81,14 +96,14 @@ EXPERIENCIA LABORAL ACREDITADA:
 DATOS DE LA ENTIDAD:
 - Entidad: {contract_data.get("entidad_nombre", "N/A")}
 - Dependencia: {contract_data.get("dependencia", "N/A")}
-- Supervisor: {contract_data.get("supervisor_nombre", "N/A")} - {contract_data.get("supervisor_cargo", "N/A")}
+- Ordenador del Gasto: {contract_data.get("ordenador_nombre", "N/A")} - {contract_data.get("ordenador_cargo", "N/A")}
 
-El certificado debe:
-1. Presentar el perfil requerido
-2. Contrastar detalladamente con el perfil del contratista, referenciando su experiencia laboral específica
-3. Certificar que cumple con la idoneidad y experiencia requerida
-4. Hacer referencia al numeral 4 del artículo 2 de la Ley 1150 de 2007
-5. Incluir recomendación de contratación"""
+Responde ÚNICAMENTE con un objeto JSON con estas claves:
+{{
+{schema_desc}
+}}
+
+Cada valor debe ser un string con el texto completo y formal para esa sección."""
 
     if dossier_text:
         prompt += f"\n\nDOCUMENTOS DEL EXPEDIENTE DEL CONTRATISTA:{dossier_text}"

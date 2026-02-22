@@ -11,9 +11,33 @@ def get_system_prompt() -> str:
         "la redacción de minutas de contratos de prestación de servicios profesionales "
         "y de apoyo a la gestión. Genera minutas completas conforme a la Ley 80 de 1993, "
         "Ley 1150 de 2007, Decreto 1082 de 2015 y demás normas concordantes. "
-        "Usa lenguaje jurídico colombiano formal y preciso. "
-        "Estructura tu respuesta con secciones usando encabezados ## para cada cláusula."
+        "Usa lenguaje jurídico colombiano formal y preciso.\n\n"
+        "IMPORTANTE: Tu respuesta debe ser ÚNICAMENTE un objeto JSON válido, sin markdown, "
+        "sin comentarios, sin texto adicional. Solo el JSON."
     )
+
+
+def get_template_schema() -> dict[str, str]:
+    """JSON keys that Claude must fill for the format template."""
+    return {
+        "considerandos": "Texto de los CONSIDERANDO de la minuta (antecedentes, marco legal, idoneidad)",
+        "clausula_objeto": "Cláusula PRIMERA: Objeto del contrato",
+        "clausula_alcance": "Cláusula SEGUNDA: Alcance",
+        "clausula_obligaciones_contratista": "Cláusula TERCERA: Obligaciones del contratista (numeradas)",
+        "clausula_obligaciones_entidad": "Cláusula CUARTA: Obligaciones de la entidad contratante",
+        "clausula_valor_pago": "Cláusula QUINTA: Valor y forma de pago",
+        "clausula_plazo": "Cláusula SEXTA: Plazo de ejecución",
+        "clausula_supervision": "Cláusula SÉPTIMA: Supervisión",
+        "clausula_garantias": "Cláusula OCTAVA: Garantías y pólizas",
+        "clausula_inhabilidades": "Cláusula NOVENA: Inhabilidades e incompatibilidades",
+        "clausula_penal": "Cláusula DÉCIMA: Cláusula penal",
+        "clausula_indemnidad": "Cláusula DÉCIMA PRIMERA: Indemnidad",
+        "clausula_cesion": "Cláusula DÉCIMA SEGUNDA: Cesión y subcontratación",
+        "clausula_suspension": "Cláusula DÉCIMA TERCERA: Suspensión",
+        "clausula_terminacion": "Cláusula DÉCIMA CUARTA: Terminación anticipada",
+        "clausula_liquidacion": "Cláusula DÉCIMA QUINTA: Liquidación",
+        "clausula_domicilio": "Cláusula DÉCIMA SEXTA: Domicilio contractual y perfeccionamiento",
+    }
 
 
 def _build_credentials_text(contractor_data: dict[str, Any]) -> str:
@@ -44,13 +68,16 @@ def build_prompt(
     obligaciones_text = "\n".join(f"  {i + 1}. {o}" for i, o in enumerate(obligaciones))
     credentials = _build_credentials_text(contractor_data)
 
+    schema = get_template_schema()
+    schema_desc = "\n".join(f'  "{k}": "{v}"' for k, v in schema.items())
+
     prompt = f"""Genera la MINUTA DEL CONTRATO DE PRESTACIÓN DE SERVICIOS:
 
 DATOS DE LA ENTIDAD (CONTRATANTE):
 - Entidad: {contract_data.get("entidad_nombre", "N/A")}
 - NIT: {contract_data.get("entidad_nit", "N/A")}
-- Representante/Supervisor: {contract_data.get("supervisor_nombre", "N/A")}
-- Cargo: {contract_data.get("supervisor_cargo", "N/A")}
+- Ordenador del Gasto: {contract_data.get("ordenador_nombre", "N/A")}
+- Cargo: {contract_data.get("ordenador_cargo", "N/A")}
 
 DATOS DEL CONTRATISTA:
 - Nombre: {contractor_data.get("first_name", "")} {contractor_data.get("last_name", "")}
@@ -72,26 +99,14 @@ DATOS DEL CONTRATO:
 OBLIGACIONES DEL CONTRATISTA:
 {obligaciones_text or "N/A"}
 
-En la sección CONSIDERANDO de la minuta, incluye que el contratista acredita {credentials}, lo cual lo hace idóneo para el cumplimiento del objeto contractual.
+En la sección CONSIDERANDO, incluye que el contratista acredita {credentials}, lo cual lo hace idóneo para el cumplimiento del objeto contractual.
 
-La minuta debe incluir las siguientes cláusulas:
-1. Objeto del contrato
-2. Alcance
-3. Obligaciones del contratista
-4. Obligaciones de la entidad contratante
-5. Valor y forma de pago
-6. Plazo de ejecución
-7. Supervisión
-8. Garantías y pólizas
-9. Inhabilidades e incompatibilidades
-10. Cláusula penal
-11. Indemnidad
-12. Cesión y subcontratación
-13. Suspensión
-14. Terminación anticipada
-15. Liquidación
-16. Domicilio contractual
-17. Perfeccionamiento y ejecución"""
+Responde ÚNICAMENTE con un objeto JSON con estas claves:
+{{
+{schema_desc}
+}}
+
+Cada valor debe ser un string con el texto completo y formal para cada cláusula."""
 
     if additional_context:
         prompt += f"\n\nCONTEXTO ADICIONAL:\n{additional_context}"
