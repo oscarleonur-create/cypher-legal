@@ -101,7 +101,7 @@ async def main():
         contractor_id = resp.json()["id"]
         print(f"  [1] Contractor: Juan Sebastian Duarte Suarez (ID: {contractor_id[:8]}...)")
 
-        # ── 1b. Upload CV (hoja_de_vida) ──
+        # ── 1b. Upload CV and extract (hoja_de_vida) ──
         if CV_PATH.exists():
             cv_bytes = CV_PATH.read_bytes()
             files = {"file": ("cv.pdf", io.BytesIO(cv_bytes), "application/pdf")}
@@ -111,7 +111,29 @@ async def main():
                 data={"title": "Hoja de Vida - Juan Sebastian Duarte Suarez", "document_type": "hoja_de_vida"},
             )
             assert upload.status_code == 201, f"CV upload failed: {upload.text}"
+            hv_doc_id = upload.json()["document"]["id"]
             print(f"      CV uploaded: {len(cv_bytes):,} bytes")
+
+            # Trigger extraction → auto-populates contractor profile + work experiences
+            print(f"      Extracting CV (CLAUDE API)...")
+            t0 = time.monotonic()
+            resp = await client.post(f"/api/v1/documents/{hv_doc_id}/extract")
+            elapsed = int((time.monotonic() - t0) * 1000)
+            assert resp.status_code in (200, 201), f"CV extraction failed: {resp.text}"
+            ext = resp.json()
+            ext_in = ext.get("claude_input_tokens", 0) or 0
+            ext_out = ext.get("claude_output_tokens", 0) or 0
+            ext_ms = ext.get("processing_time_ms", 0) or 0
+            total_input_tokens += ext_in
+            total_output_tokens += ext_out
+            total_api_time += ext_ms
+            print(f"      Extraction done ({fmt_time(elapsed)}): {ext_in:,} in / {ext_out:,} out")
+
+            # Verify auto-populated data
+            we_resp = await client.get(f"/api/v1/contractors/{contractor_id}/experiences")
+            assert we_resp.status_code == 200
+            we_list = we_resp.json()
+            print(f"      Auto-created work experiences: {len(we_list)}")
         else:
             print(f"      WARNING: CV not found at {CV_PATH}")
 

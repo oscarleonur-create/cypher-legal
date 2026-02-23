@@ -26,6 +26,53 @@ from app.schemas.extraction import (
 logger = logging.getLogger(__name__)
 
 
+def _parse_date(s: str | None):
+    """Parse a YYYY-MM-DD string into a date, or None."""
+    from datetime import date
+
+    if not s:
+        return None
+    try:
+        parts = s.split("-")
+        return date(int(parts[0]), int(parts[1]), int(parts[2]))
+    except (ValueError, IndexError):
+        return None
+
+
+def _parse_contract_value(raw: str | None) -> Decimal | None:
+    if not raw:
+        return None
+    try:
+        return Decimal(str(raw))
+    except (InvalidOperation, ValueError):
+        return None
+
+
+def _build_work_experience(
+    contractor_id: uuid.UUID,
+    data: dict,
+    source_document_id: uuid.UUID | None = None,
+) -> WorkExperience:
+    """Build a WorkExperience from a flat dict of extracted fields."""
+    return WorkExperience(
+        contractor_id=contractor_id,
+        entity_name=data["entity_name"],
+        entity_nit=data.get("entity_nit"),
+        entity_type=data.get("entity_type"),
+        position_title=data["position_title"],
+        contract_object=data.get("contract_object"),
+        contract_number=data.get("contract_number"),
+        contract_value=_parse_contract_value(data.get("contract_value")),
+        currency=data.get("currency", "COP"),
+        start_date=_parse_date(data.get("start_date")),
+        end_date=_parse_date(data.get("end_date")),
+        duration_months=data.get("duration_months"),
+        source_document_id=source_document_id,
+        was_extracted=True,
+        keywords=data.get("keywords", []),
+    )
+
+
 async def create_extraction(
     db: AsyncSession,
     document_id: uuid.UUID,
@@ -201,136 +248,62 @@ async def auto_populate_work_experience(
     """Auto-populate WorkExperience from certificacion_laboral extractions."""
     if document_type != "certificacion_laboral":
         return
-
-    entity_name = data.get("entity_name")
-    position_title = data.get("position_title")
-    if not entity_name or not position_title:
+    if not data.get("entity_name") or not data.get("position_title"):
         return
 
-    from datetime import date
-
-    def parse_date(s: str | None) -> date | None:
-        if not s:
-            return None
-        try:
-            parts = s.split("-")
-            return date(int(parts[0]), int(parts[1]), int(parts[2]))
-        except (ValueError, IndexError):
-            return None
-
-    contract_value = None
-    try:
-        cv = data.get("contract_value")
-        if cv:
-            contract_value = Decimal(str(cv))
-    except (InvalidOperation, ValueError):
-        pass
-
-    exp = WorkExperience(
-        contractor_id=document.contractor_id,
-        entity_name=entity_name,
-        entity_nit=data.get("entity_nit"),
-        entity_type=data.get("entity_type"),
-        position_title=position_title,
-        contract_object=data.get("contract_object"),
-        contract_number=data.get("contract_number"),
-        contract_value=contract_value,
-        currency=data.get("currency", "COP"),
-        start_date=parse_date(data.get("start_date")),
-        end_date=parse_date(data.get("end_date")),
-        duration_months=data.get("duration_months"),
-        source_document_id=document.id,
-        was_extracted=True,
-        keywords=data.get("keywords", []),
-    )
-    db.add(exp)
+    db.add(_build_work_experience(document.contractor_id, data, document.id))
     await db.flush()
 
 
 async def auto_populate_from_hoja_de_vida(
     db: AsyncSession, document: Document, data: dict, document_type: str
 ) -> None:
-    """Auto-populate contractor profile and work experiences from hoja_de_vida extraction."""
+    """Auto-populate contractor profile and work experiences from hoja_de_vida extraction.
+
+    On re-extraction (newer CV version), profile fields are overwritten with new values
+    and previously extracted work experiences from this document are replaced.
+    """
     if document_type != "hoja_de_vida":
         return
 
-    from datetime import date
-
-    # --- Update contractor profile (only fill empty fields) ---
     contractor = await db.get(Contractor, document.contractor_id)
     if not contractor:
         return
 
-    profile_fields = {
-        "phone": data.get("phone"),
-        "city": data.get("city"),
-        "department": data.get("department"),
-        "address": data.get("address"),
-        "profession": data.get("profession"),
-        "professional_card_number": data.get("professional_card_number"),
-    }
-    for field_name, extracted_value in profile_fields.items():
-        if extracted_value and not getattr(contractor, field_name, None):
-            setattr(contractor, field_name, extracted_value)
+    # --- Update contractor profile (overwrite with extracted values) ---
+    for field in ("phone", "city", "department", "address", "profession", "professional_card_number"):
+        value = data.get(field)
+        if value:
+            setattr(contractor, field, value)
 
-    # Specializations: merge with existing
     extracted_specs = data.get("specializations", [])
     if extracted_specs:
-        existing = contractor.specializations or []
-        merged = list(dict.fromkeys(existing + extracted_specs))  # dedupe preserving order
-        contractor.specializations = merged
+        contractor.specializations = extracted_specs
 
-    await db.flush()
-
-    # --- Create WorkExperience records ---
-    def parse_date(s: str | None) -> date | None:
-        if not s:
-            return None
-        try:
-            parts = s.split("-")
-            return date(int(parts[0]), int(parts[1]), int(parts[2]))
-        except (ValueError, IndexError):
-            return None
-
-    work_experiences = data.get("work_experiences", [])
-    for we in work_experiences:
-        entity_name = we.get("entity_name")
-        position_title = we.get("position_title")
-        if not entity_name or not position_title:
-            continue
-
-        contract_value = None
-        try:
-            cv = we.get("contract_value")
-            if cv:
-                contract_value = Decimal(str(cv))
-        except (InvalidOperation, ValueError):
-            pass
-
-        exp = WorkExperience(
-            contractor_id=document.contractor_id,
-            entity_name=entity_name,
-            entity_nit=we.get("entity_nit"),
-            entity_type=we.get("entity_type"),
-            position_title=position_title,
-            contract_object=we.get("contract_object"),
-            contract_number=we.get("contract_number"),
-            contract_value=contract_value,
-            currency="COP",
-            start_date=parse_date(we.get("start_date")),
-            end_date=parse_date(we.get("end_date")),
-            duration_months=we.get("duration_months"),
-            source_document_id=document.id,
-            was_extracted=True,
-            keywords=we.get("keywords", []),
+    # --- Replace old extracted work experiences from this document ---
+    old_experiences = await db.execute(
+        select(WorkExperience).where(
+            WorkExperience.source_document_id == document.id,
+            WorkExperience.was_extracted.is_(True),
         )
-        db.add(exp)
+    )
+    for old_exp in old_experiences.scalars().all():
+        await db.delete(old_exp)
+
+    # --- Create new WorkExperience records ---
+    work_experiences = data.get("work_experiences", [])
+    created = 0
+    for we in work_experiences:
+        if not we.get("entity_name") or not we.get("position_title"):
+            continue
+        db.add(_build_work_experience(document.contractor_id, we, document.id))
+        created += 1
 
     await db.flush()
     logger.info(
         "Auto-populated contractor %s from hoja_de_vida: %d work experiences",
         document.contractor_id,
-        len(work_experiences),
+        created,
     )
 
 

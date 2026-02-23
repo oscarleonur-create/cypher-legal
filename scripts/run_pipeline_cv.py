@@ -99,6 +99,7 @@ async def main():
         print(f"  [1] Contractor created (minimal): {contractor_id[:8]}...")
 
         # ── 2. Upload hoja de vida PDF ──
+        # Extraction happens automatically on first document generation (step 5)
         print(f"  [2] Uploading hoja de vida ({CV_PDF_PATH.stat().st_size // 1024}KB)...")
         with open(CV_PDF_PATH, "rb") as f:
             files = {"file": ("HV_QUINTERO.pdf", f, "application/pdf")}
@@ -108,46 +109,9 @@ async def main():
                 data={"title": "Hoja de Vida Juan Sebastián Quintero", "document_type": "hoja_de_vida"},
             )
         assert resp.status_code == 201, f"Upload HV failed: {resp.text}"
-        hv_doc_id = resp.json()["document"]["id"]
-        print(f"      Document ID: {hv_doc_id[:8]}...")
+        print(f"      Document ID: {resp.json()['document']['id'][:8]}...")
 
-        # ── 3. Trigger extraction → auto-populates contractor + work experiences ──
-        print("  [3] Triggering CV extraction (CLAUDE API)...")
-        t0 = time.monotonic()
-        resp = await client.post(f"/api/v1/documents/{hv_doc_id}/extract")
-        elapsed = int((time.monotonic() - t0) * 1000)
-        assert resp.status_code in (200, 201), f"Extraction failed: {resp.text}"
-        extraction = resp.json()
-        ext_in_tok = extraction.get("claude_input_tokens", 0) or 0
-        ext_out_tok = extraction.get("claude_output_tokens", 0) or 0
-        ext_api_ms = extraction.get("processing_time_ms", 0) or 0
-        total_input_tokens += ext_in_tok
-        total_output_tokens += ext_out_tok
-        total_api_time += ext_api_ms
-        print(f"      Extraction completed ({fmt_time(elapsed)})")
-        print(f"      Tokens: {ext_in_tok:,} in / {ext_out_tok:,} out")
-
-        # Verify auto-populated contractor profile
-        contractor_resp = await client.get(f"/api/v1/contractors/{contractor_id}")
-        assert contractor_resp.status_code == 200
-        contractor_info = contractor_resp.json()
-        print(f"      Auto-populated profile:")
-        print(f"        Profession:  {contractor_info.get('profession', '(empty)')}")
-        print(f"        City:        {contractor_info.get('city', '(empty)')}")
-        print(f"        Phone:       {contractor_info.get('phone', '(empty)')}")
-        print(f"        Specializations: {contractor_info.get('specializations', [])}")
-
-        # Verify auto-created work experiences
-        we_resp = await client.get(f"/api/v1/contractors/{contractor_id}/experiences")
-        assert we_resp.status_code == 200
-        we_list = we_resp.json()
-        print(f"      Auto-created work experiences: {len(we_list)}")
-        for we in we_list[:3]:
-            print(f"        - {we['entity_name']}: {we['position_title']}")
-        if len(we_list) > 3:
-            print(f"        ... and {len(we_list) - 3} more")
-
-        # ── 4. Create contract (tailored to this contractor's profile) ──
+        # ── 3. Create contract ──
         contract_data = {
             "contractor_id": contractor_id,
             "objeto": (
@@ -190,10 +154,11 @@ async def main():
         assert resp.status_code == 201, f"Create contract failed: {resp.text}"
         contract = resp.json()
         contract_id = contract["id"]
-        print(f"\n  [4] Contract: {contract_id[:8]}... (phase={contract['phase']}, status={contract['status']})")
+        print(f"\n  [3] Contract: {contract_id[:8]}... (phase={contract['phase']}, status={contract['status']})")
 
-        # ── 5. requerimiento_tecnico (static) ──
+        # ── 4. requerimiento_tecnico (triggers CV extraction automatically) ──
         print("\n" + "-" * 70)
+        print(f"  [4] requerimiento_tecnico  — CALLING CLAUDE API (+ CV extraction)...")
         t0 = time.monotonic()
         resp = await client.post(
             f"/api/v1/contracts/{contract_id}/documents/requerimiento_tecnico/generate",
@@ -201,9 +166,17 @@ async def main():
         )
         assert resp.status_code == 201, f"requerimiento failed: {resp.text}"
         elapsed = int((time.monotonic() - t0) * 1000)
-        print(f"  [5] requerimiento_tecnico  — static_template ({fmt_time(elapsed)})")
+        print(f"      Done ({fmt_time(elapsed)})")
 
-        # ── 6. solicitud_cdp (static) ──
+        # Verify auto-populated data after first generation
+        contractor_resp = await client.get(f"/api/v1/contractors/{contractor_id}")
+        contractor_info = contractor_resp.json()
+        we_resp = await client.get(f"/api/v1/contractors/{contractor_id}/experiences")
+        we_list = we_resp.json()
+        print(f"      Auto-populated: profession={contractor_info.get('profession')}, "
+              f"city={contractor_info.get('city')}, {len(we_list)} work experiences")
+
+        # ── 5. solicitud_cdp ──
         t0 = time.monotonic()
         resp = await client.post(
             f"/api/v1/contracts/{contract_id}/documents/solicitud_cdp/generate",
@@ -211,11 +184,11 @@ async def main():
         )
         assert resp.status_code == 201, f"solicitud_cdp failed: {resp.text}"
         elapsed = int((time.monotonic() - t0) * 1000)
-        print(f"  [6] solicitud_cdp          — static_template ({fmt_time(elapsed)})")
+        print(f"  [5] solicitud_cdp          — {fmt_time(elapsed)}")
 
-        # ── 7. estudios_previos (CLAUDE AI) ──
+        # ── 6. estudios_previos (CLAUDE AI) ──
         print()
-        print(f"  [7] estudios_previos       — CALLING CLAUDE API...")
+        print(f"  [6] estudios_previos       — CALLING CLAUDE API...")
         t0 = time.monotonic()
         resp = await client.post(
             f"/api/v1/contracts/{contract_id}/documents/estudios_previos/generate",
@@ -230,11 +203,9 @@ async def main():
         total_input_tokens += in_tok
         total_output_tokens += out_tok
         total_api_time += api_ms
-        print(f"      Model: {doc['claude_model_used']}")
-        print(f"      Tokens: {in_tok:,} in / {out_tok:,} out")
-        print(f"      API time: {fmt_time(api_ms)}  (total: {fmt_time(elapsed)})")
+        print(f"      Tokens: {in_tok:,} in / {out_tok:,} out  ({fmt_time(api_ms)})")
 
-        # ── 8. estudios_sector (attach dummy) ──
+        # ── 7. estudios_sector (attach dummy) ──
         files = {"file": ("estudios_sector.pdf", io.BytesIO(b"%PDF-1.4 dummy estudios del sector"), "application/pdf")}
         upload = await client.post(
             f"/api/v1/contractors/{contractor_id}/documents",
@@ -248,11 +219,11 @@ async def main():
             json={"document_id": doc_id},
         )
         assert resp.status_code == 201, f"attach estudios_sector failed: {resp.text}"
-        print(f"\n  [8] estudios_sector        — attached (uploaded)")
+        print(f"\n  [7] estudios_sector        — attached")
 
-        # ── 9. certificado_inexistencia (CLAUDE AI) ──
+        # ── 8. certificado_inexistencia (CLAUDE AI) ──
         print()
-        print(f"  [9] cert. inexistencia     — CALLING CLAUDE API...")
+        print(f"  [8] cert. inexistencia     — CALLING CLAUDE API...")
         t0 = time.monotonic()
         resp = await client.post(
             f"/api/v1/contracts/{contract_id}/documents/certificado_inexistencia/generate",
@@ -273,7 +244,7 @@ async def main():
         status = (await client.get(f"/api/v1/contracts/{contract_id}/status")).json()
         print(f"      Phase: {status['phase']}  Status: {status['status']}")
 
-        # ── 10. invitacion (static) ──
+        # ── 9. invitacion ──
         t0 = time.monotonic()
         resp = await client.post(
             f"/api/v1/contracts/{contract_id}/documents/invitacion/generate",
@@ -281,11 +252,11 @@ async def main():
         )
         elapsed = int((time.monotonic() - t0) * 1000)
         assert resp.status_code == 201, f"invitacion failed: {resp.text}"
-        print(f"\n  [10] invitacion            — static_template ({fmt_time(elapsed)})")
+        print(f"\n  [9] invitacion             — {fmt_time(elapsed)}")
 
-        # ── 11. certificado_idoneidad (CLAUDE AI) — KEY TEST ──
+        # ── 10. certificado_idoneidad (CLAUDE AI) ──
         print()
-        print(f"  [11] cert. idoneidad       — CALLING CLAUDE API (KEY TEST)...")
+        print(f"  [10] cert. idoneidad       — CALLING CLAUDE API...")
         t0 = time.monotonic()
         resp = await client.post(
             f"/api/v1/contracts/{contract_id}/documents/certificado_idoneidad/generate",
@@ -302,9 +273,9 @@ async def main():
         total_api_time += api_ms
         print(f"      Tokens: {in_tok:,} in / {out_tok:,} out  ({fmt_time(api_ms)})")
 
-        # ── 12. minuta (CLAUDE AI) ──
+        # ── 11. minuta (CLAUDE AI) ──
         print()
-        print(f"  [12] minuta                — CALLING CLAUDE API...")
+        print(f"  [11] minuta                — CALLING CLAUDE API...")
         t0 = time.monotonic()
         resp = await client.post(
             f"/api/v1/contracts/{contract_id}/documents/minuta/generate",

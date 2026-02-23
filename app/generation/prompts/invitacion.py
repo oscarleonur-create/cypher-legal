@@ -5,27 +5,32 @@ from __future__ import annotations
 from typing import Any
 
 
+# AI-generated fields — data fields like contractor_nombre, contractor_cedula,
+# objeto, obligaciones_texto, valor_total, plazo_meses, dependencia,
+# supervisor_nombre, supervisor_cargo come from contract/contractor data
+_AI_FIELDS: dict[str, str] = {
+    "antecedentes": "Antecedentes y marco legal de la contratación (1-2 párrafos)",
+    "justificacion_contratacion_directa": "Justificación de la modalidad de contratación directa (1 párrafo)",
+    "descripcion_perfil_detallado": "Descripción del perfil y requisitos del proponente (1-2 párrafos)",
+    "criterios_evaluacion": "Criterios de evaluación de la propuesta (1 párrafo o lista breve)",
+    "condiciones_propuesta": "Condiciones que debe contener la propuesta (1 párrafo o lista breve)",
+}
+
+
 def get_system_prompt() -> str:
     return (
         "Eres un experto en contratación pública colombiana, especializado en "
-        "contratos de prestación de servicios profesionales y de apoyo a la gestión "
-        "bajo contratación directa. Genera invitaciones / solicitudes de propuesta "
-        "formales y completas conforme a la Ley 80 de 1993, Ley 1150 de 2007 "
-        "y Decreto 1082 de 2015. Usa lenguaje jurídico colombiano formal.\n\n"
-        "IMPORTANTE: Tu respuesta debe ser ÚNICAMENTE un objeto JSON válido, sin markdown, "
-        "sin comentarios, sin texto adicional. Solo el JSON."
+        "contratos de prestación de servicios bajo contratación directa.\n\n"
+        "IMPORTANTE:\n"
+        "- Tu respuesta debe ser ÚNICAMENTE un objeto JSON válido.\n"
+        "- Sé conciso: cada campo llena un espacio específico en el formato del documento.\n"
+        "- NO generes textos extensos ni repitas datos que ya están en el formato.\n"
+        "- Usa lenguaje jurídico colombiano formal pero breve."
     )
 
 
 def get_template_schema() -> dict[str, str]:
-    """JSON keys that Claude must fill for the format template."""
-    return {
-        "antecedentes": "Párrafo(s) con antecedentes y marco legal de la contratación",
-        "justificacion_contratacion_directa": "Justificación de la modalidad de contratación directa",
-        "descripcion_perfil_detallado": "Descripción detallada del perfil y requisitos que debe cumplir el proponente",
-        "criterios_evaluacion": "Descripción de criterios de evaluación de la propuesta",
-        "condiciones_propuesta": "Condiciones que debe contener la propuesta del contratista",
-    }
+    return _AI_FIELDS
 
 
 def _build_experience_summary(contractor_data: dict[str, Any]) -> str:
@@ -50,19 +55,25 @@ def build_prompt(
     contract_data: dict[str, Any],
     contractor_data: dict[str, Any],
     additional_context: str | None = None,
+    template_vars: list[str] | None = None,
 ) -> str:
     obligaciones = contract_data.get("obligaciones") or []
     obligaciones_text = "\n".join(f"- {o}" for o in obligaciones) if obligaciones else "N/A"
     experience_summary = _build_experience_summary(contractor_data)
 
-    schema = get_template_schema()
-    schema_desc = "\n".join(f'  "{k}": "{v}"' for k, v in schema.items())
+    # Determine which AI fields to request
+    ai_fields = _AI_FIELDS
+    if template_vars:
+        ai_fields = {k: v for k, v in _AI_FIELDS.items() if k in template_vars}
+        if not ai_fields:
+            ai_fields = _AI_FIELDS
 
-    prompt = f"""Genera el contenido para una INVITACIÓN / SOLICITUD DE PROPUESTA de prestación de servicios:
+    schema_desc = "\n".join(f'  "{k}": "{v}"' for k, v in ai_fields.items())
+
+    prompt = f"""Genera el contenido para una INVITACIÓN A PRESENTAR PROPUESTA de prestación de servicios.
 
 DATOS DEL CONTRATO:
 - Entidad: {contract_data.get("entidad_nombre", "N/A")}
-- NIT: {contract_data.get("entidad_nit", "N/A")}
 - Dependencia: {contract_data.get("dependencia", "N/A")}
 - Objeto: {contract_data.get("objeto", "N/A")}
 - Descripción de la necesidad: {contract_data.get("descripcion_necesidad", "N/A")}
@@ -70,10 +81,7 @@ DATOS DEL CONTRATO:
 {obligaciones_text}
 - Perfil requerido: {contract_data.get("perfil_requerido", "N/A")}
 - Valor total: ${contract_data.get("valor_total", "N/A")} COP
-- Valor mensual: ${contract_data.get("valor_mensual", "N/A")} COP
 - Plazo: {contract_data.get("plazo_meses", "N/A")} meses
-- CDP: {contract_data.get("cdp_number", "N/A")} del {contract_data.get("cdp_date", "N/A")}
-- Ordenador del Gasto: {contract_data.get("ordenador_nombre", "N/A")} - {contract_data.get("ordenador_cargo", "N/A")}
 
 DATOS DEL CONTRATISTA INVITADO:
 - Nombre: {contractor_data.get("first_name", "")} {contractor_data.get("last_name", "")}
@@ -81,12 +89,15 @@ DATOS DEL CONTRATISTA INVITADO:
 - Profesión: {contractor_data.get("profession", "N/A")}
 - {experience_summary}
 
+INSTRUCCIONES:
+- Genera SOLO los campos solicitados en el JSON.
+- Sé conciso: cada campo llena un espacio en el formato del documento.
+- NO repitas datos que ya están en el formato (nombre, cédula, objeto, valor, plazo, obligaciones, etc.) — esos se insertan automáticamente.
+
 Responde ÚNICAMENTE con un objeto JSON con estas claves:
 {{
 {schema_desc}
-}}
-
-Cada valor debe ser un string con el texto completo y formal para esa sección."""
+}}"""
 
     if additional_context:
         prompt += f"\n\nCONTEXTO ADICIONAL:\n{additional_context}"

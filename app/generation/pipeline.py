@@ -69,6 +69,20 @@ async def generate_contract_document(
     if not contractor:
         raise NotFoundError("Contractor", str(contract.contractor_id))
 
+    # 1b. Auto-extract unprocessed hoja_de_vida before generating
+    extracted = await _ensure_hoja_de_vida_extracted(db, storage, contractor)
+    if extracted:
+        # Reload contractor to pick up auto-populated profile + work experiences
+        contractor_result = await db.execute(
+            select(Contractor)
+            .where(Contractor.id == contract.contractor_id)
+            .options(
+                selectinload(Contractor.work_experiences),
+                selectinload(Contractor.documents).selectinload(Document.versions),
+            )
+        )
+        contractor = contractor_result.scalar_one_or_none()
+
     # 2. Validate doc type
     try:
         ContractDocType(doc_type)
@@ -271,6 +285,8 @@ def _build_template_context(
     ai_content: dict[str, Any],
 ) -> dict[str, Any]:
     """Merge contract data + contractor data + AI-generated content into a single context."""
+    from datetime import date
+
     context: dict[str, Any] = {}
     # Flat contract fields
     context.update(contract_data)
@@ -293,6 +309,24 @@ def _build_template_context(
     context["obligaciones_texto"] = "\n".join(
         f"{i + 1}. {o}" for i, o in enumerate(obligaciones)
     )
+    # Supervisor defaults to ordenador del gasto
+    context.setdefault("supervisor_nombre", contract_data.get("ordenador_nombre", ""))
+    context.setdefault("supervisor_cargo", contract_data.get("ordenador_cargo", ""))
+    # Ordenador shortcut
+    context.setdefault("ordenador_gasto", (
+        f"{contract_data.get('ordenador_nombre', '')} - {contract_data.get('ordenador_cargo', '')}"
+    ))
+    # Responsable tecnico defaults to ordenador
+    context.setdefault("responsable_tecnico", contract_data.get("ordenador_nombre", ""))
+    context.setdefault("responsable_tecnico_cargo", contract_data.get("ordenador_cargo", ""))
+    # Date/city
+    today = date.today()
+    context.setdefault("fecha", today.strftime("%d de %B de %Y").replace(
+        "January", "enero").replace("February", "febrero").replace("March", "marzo"
+    ).replace("April", "abril").replace("May", "mayo").replace("June", "junio"
+    ).replace("July", "julio").replace("August", "agosto").replace("September", "septiembre"
+    ).replace("October", "octubre").replace("November", "noviembre").replace("December", "diciembre"))
+    context.setdefault("ciudad", "Bucaramanga")
     # AI-generated prose fields
     context.update(ai_content)
     return context
@@ -372,6 +406,62 @@ def _build_contractor_data(contractor: Contractor) -> dict:
     data["dossier_texts"] = dossier_texts
 
     return data
+
+
+async def _ensure_hoja_de_vida_extracted(
+    db: AsyncSession,
+    storage: BaseStorageService,
+    contractor: Contractor,
+) -> bool:
+    """Ensure the latest hoja_de_vida version has been extracted.
+
+    Triggers extraction if no extraction exists or a newer version was uploaded.
+    Returns True if extraction was run (caller should reload contractor).
+    """
+    from app.models.extraction import Extraction
+    from app.parsing.pipeline import run_extraction_pipeline
+
+    for doc in contractor.documents:
+        if doc.document_type != "hoja_de_vida" or not doc.is_active:
+            continue
+
+        # Find latest version with a file
+        latest_version = None
+        for ver in sorted(doc.versions, key=lambda v: v.version_number, reverse=True):
+            if ver.file_path:
+                latest_version = ver
+                break
+
+        if not latest_version:
+            return False
+
+        # Check if this specific version has already been extracted
+        result = await db.execute(
+            select(Extraction.id)
+            .where(
+                Extraction.document_id == doc.id,
+                Extraction.document_version_id == latest_version.id,
+            )
+            .limit(1)
+        )
+        if result.scalar_one_or_none() is not None:
+            return False  # latest version already extracted
+
+        logger.info(
+            "Auto-extracting hoja_de_vida %s (version %s) for contractor %s",
+            doc.id, latest_version.version_number, contractor.id,
+        )
+        try:
+            await run_extraction_pipeline(db, storage, doc, latest_version)
+            return True
+        except Exception:
+            logger.warning(
+                "Auto-extraction of hoja_de_vida %s failed, continuing without it",
+                doc.id, exc_info=True,
+            )
+            return False
+
+    return False
 
 
 def _get_doc_title(doc_type: str, contract: Contract) -> str:

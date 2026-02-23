@@ -67,8 +67,10 @@ async def extract_structured_data(text: str, document_type: str) -> dict[str, An
     client = _get_client()
 
     prompt_template = PROMPT_MAP.get(document_type, GENERIC_PROMPT)
-    # CVs can be long — allow more text for hoja_de_vida extractions
-    max_chars = 20000 if document_type == "hoja_de_vida" else 8000
+    is_hoja_de_vida = document_type == "hoja_de_vida"
+    # CVs can be long — allow more text and output tokens
+    max_chars = 20000 if is_hoja_de_vida else 8000
+    max_tokens = 4000 if is_hoja_de_vida else 2000
     prompt = prompt_template.format(text=text[:max_chars])
 
     schema_class = EXTRACTION_SCHEMA_MAP.get(document_type, GenericExtraction)
@@ -84,7 +86,7 @@ async def extract_structured_data(text: str, document_type: str) -> dict[str, An
 
     message = await client.messages.create(
         model=settings.CLAUDE_MODEL,
-        max_tokens=2000,
+        max_tokens=max_tokens,
         system=SYSTEM_PROMPT,
         messages=[{"role": "user", "content": full_prompt}],
     )

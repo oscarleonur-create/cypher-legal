@@ -79,7 +79,9 @@ async def generate_document_content(
         raise ValueError(f"No prompt builder for doc type: {doc_type}")
 
     system_prompt = builder.get_system_prompt()
-    user_prompt = builder.build_prompt(contract_data, contractor_data, additional_context)
+    user_prompt = builder.build_prompt(
+        contract_data, contractor_data, additional_context, template_vars,
+    )
 
     client = _get_client()
     model = settings.CLAUDE_GENERATION_MODEL

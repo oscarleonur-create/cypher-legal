@@ -29,7 +29,7 @@ async def run_extraction_pipeline(
     3. Claude structured extraction
     4. Save extraction fields
     5. Build extraction index
-    6. Auto-populate work experience (for certificaciones)
+    6. Auto-populate work experience (certificaciones + hoja de vida)
     7. Emit extraction_completed event
     """
     extraction = await extraction_service.create_extraction(

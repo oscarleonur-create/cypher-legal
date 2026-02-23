@@ -5,25 +5,29 @@ from __future__ import annotations
 from typing import Any
 
 
+# AI-generated fields — the rest (entidad_nombre, objeto, perfil_requerido,
+# supervisor_nombre, supervisor_cargo) come from contract/contractor data
+_AI_FIELDS: dict[str, str] = {
+    "certificacion_texto": "Texto de la certificación de inexistencia de personal (1-2 párrafos)",
+    "justificacion_necesidad": "Justificación de la necesidad del servicio externo (1-2 párrafos)",
+    "fundamento_legal": "Fundamento legal: Decreto 1082 de 2015, art. 2.2.1.2.1.4.9 (1 párrafo)",
+}
+
+
 def get_system_prompt() -> str:
     return (
-        "Eres un experto en contratación pública colombiana. Genera certificados "
-        "de inexistencia o insuficiencia de personal de planta, de acuerdo con el "
-        "Decreto 1082 de 2015 y la normatividad vigente. El certificado debe "
-        "justificar la necesidad de contratar servicios profesionales externos. "
-        "Usa lenguaje jurídico colombiano formal.\n\n"
-        "IMPORTANTE: Tu respuesta debe ser ÚNICAMENTE un objeto JSON válido, sin markdown, "
-        "sin comentarios, sin texto adicional. Solo el JSON."
+        "Eres un experto en contratación pública colombiana. Genera el contenido "
+        "para un certificado de inexistencia o insuficiencia de personal de planta.\n\n"
+        "IMPORTANTE:\n"
+        "- Tu respuesta debe ser ÚNICAMENTE un objeto JSON válido.\n"
+        "- Sé conciso: cada campo debe tener solo el texto necesario para llenar "
+        "el espacio del documento, NO generes textos extensos.\n"
+        "- Usa lenguaje jurídico colombiano formal pero breve."
     )
 
 
 def get_template_schema() -> dict[str, str]:
-    """JSON keys that Claude must fill for the format template."""
-    return {
-        "certificacion_texto": "Texto completo de la certificación de inexistencia de personal",
-        "justificacion_necesidad": "Justificación detallada de la necesidad del servicio externo",
-        "fundamento_legal": "Párrafo con el fundamento legal (Decreto 1082 de 2015, art. 2.2.1.2.1.4.9)",
-    }
+    return _AI_FIELDS
 
 
 def _experience_level(contractor_data: dict[str, Any]) -> str:
@@ -41,13 +45,20 @@ def build_prompt(
     contract_data: dict[str, Any],
     contractor_data: dict[str, Any],
     additional_context: str | None = None,
+    template_vars: list[str] | None = None,
 ) -> str:
     exp_level = _experience_level(contractor_data)
 
-    schema = get_template_schema()
-    schema_desc = "\n".join(f'  "{k}": "{v}"' for k, v in schema.items())
+    # Determine which AI fields to request
+    ai_fields = _AI_FIELDS
+    if template_vars:
+        ai_fields = {k: v for k, v in _AI_FIELDS.items() if k in template_vars}
+        if not ai_fields:
+            ai_fields = _AI_FIELDS
 
-    prompt = f"""Genera un CERTIFICADO DE INEXISTENCIA O INSUFICIENCIA DE PERSONAL para:
+    schema_desc = "\n".join(f'  "{k}": "{v}"' for k, v in ai_fields.items())
+
+    prompt = f"""Genera el contenido para un CERTIFICADO DE INEXISTENCIA O INSUFICIENCIA DE PERSONAL.
 
 DATOS DE LA ENTIDAD:
 - Entidad: {contract_data.get("entidad_nombre", "N/A")}
@@ -58,20 +69,18 @@ DATOS DEL REQUERIMIENTO:
 - Objeto: {contract_data.get("objeto", "N/A")}
 - Descripción de la necesidad: {contract_data.get("descripcion_necesidad", "N/A")}
 - Perfil requerido: {contract_data.get("perfil_requerido", "N/A")}
-- Nivel de experiencia requerido: se requiere un profesional {exp_level}
+- Nivel de experiencia: se requiere un profesional {exp_level}
 
-El certificado debe:
-1. Certificar que la entidad no cuenta con personal de planta suficiente
-2. Justificar la necesidad del servicio con base en el requerimiento técnico
-3. Hacer referencia al artículo 2.2.1.2.1.4.9 del Decreto 1082 de 2015
-4. Incluir firma del jefe de recursos humanos o quien haga sus veces
+INSTRUCCIONES:
+- Genera SOLO los campos solicitados en el JSON.
+- Sé conciso: cada campo debe llenar un espacio en el formato del documento.
+- NO repitas datos que ya están en el formato (entidad, objeto, perfil, supervisor, etc.) — esos se insertan automáticamente.
+- El certificado debe certificar que la entidad no cuenta con personal de planta suficiente.
 
 Responde ÚNICAMENTE con un objeto JSON con estas claves:
 {{
 {schema_desc}
-}}
-
-Cada valor debe ser un string con el texto completo y formal para esa sección."""
+}}"""
 
     if additional_context:
         prompt += f"\n\nCONTEXTO ADICIONAL:\n{additional_context}"

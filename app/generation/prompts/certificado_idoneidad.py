@@ -5,28 +5,31 @@ from __future__ import annotations
 from typing import Any
 
 
+# AI-generated fields — only these need Claude; the rest come from contract/contractor data
+_AI_FIELDS: dict[str, str] = {
+    "perfil_requerido_texto": "Descripción breve del perfil requerido según el requerimiento técnico (1-2 párrafos)",
+    "analisis_hoja_vida": "Análisis de la hoja de vida contrastada con el perfil requerido (1-2 párrafos)",
+    "experiencia_detallada": "Resumen de la experiencia laboral relevante del contratista (1-2 párrafos)",
+    "certificacion_idoneidad": "Texto de certificación de idoneidad y experiencia (1 párrafo)",
+    "recomendacion": "Recomendación de contratación con fundamento legal (1 párrafo)",
+}
+
+
 def get_system_prompt() -> str:
     return (
-        "Eres un experto en contratación pública colombiana. Genera certificados "
-        "de idoneidad y experiencia que contrastan el perfil requerido en el "
-        "requerimiento técnico con la hoja de vida del contratista. El certificado "
-        "debe justificar que el contratista cumple con los requisitos de idoneidad "
-        "y experiencia conforme al numeral 4 del artículo 2 de la Ley 1150 de 2007. "
-        "Usa lenguaje jurídico colombiano formal.\n\n"
-        "IMPORTANTE: Tu respuesta debe ser ÚNICAMENTE un objeto JSON válido, sin markdown, "
-        "sin comentarios, sin texto adicional. Solo el JSON."
+        "Eres un experto en contratación pública colombiana. Genera el contenido "
+        "para un certificado de idoneidad y experiencia. El certificado contrasta "
+        "el perfil requerido con la hoja de vida del contratista.\n\n"
+        "IMPORTANTE:\n"
+        "- Tu respuesta debe ser ÚNICAMENTE un objeto JSON válido.\n"
+        "- Sé conciso: cada campo debe tener solo el texto necesario para llenar "
+        "el espacio del documento, NO generes textos extensos.\n"
+        "- Usa lenguaje jurídico colombiano formal pero breve."
     )
 
 
 def get_template_schema() -> dict[str, str]:
-    """JSON keys that Claude must fill for the format template."""
-    return {
-        "perfil_requerido_texto": "Descripción del perfil requerido según el requerimiento técnico",
-        "analisis_hoja_vida": "Análisis detallado de la hoja de vida del contratista contrastada con el perfil",
-        "experiencia_detallada": "Detalle de la experiencia laboral del contratista y cómo cumple los requisitos",
-        "certificacion_idoneidad": "Texto formal de certificación de idoneidad y experiencia",
-        "recomendacion": "Recomendación de contratación con fundamento legal",
-    }
+    return _AI_FIELDS
 
 
 def _format_work_experiences(experiences: list[dict[str, Any]]) -> str:
@@ -67,23 +70,31 @@ def build_prompt(
     contract_data: dict[str, Any],
     contractor_data: dict[str, Any],
     additional_context: str | None = None,
+    template_vars: list[str] | None = None,
 ) -> str:
     specializations = contractor_data.get("specializations") or []
     spec_text = ", ".join(specializations) if specializations else "N/A"
     work_exp_text = _format_work_experiences(contractor_data.get("work_experiences", []))
     dossier_text = _format_dossier_texts(contractor_data.get("dossier_texts", {}))
 
-    schema = get_template_schema()
-    schema_desc = "\n".join(f'  "{k}": "{v}"' for k, v in schema.items())
+    # Determine which AI fields to request
+    ai_fields = _AI_FIELDS
+    if template_vars:
+        # Only request fields that the template actually uses AND that are AI-generated
+        ai_fields = {k: v for k, v in _AI_FIELDS.items() if k in template_vars}
+        if not ai_fields:
+            ai_fields = _AI_FIELDS  # fallback if no overlap
 
-    prompt = f"""Genera un CERTIFICADO DE IDONEIDAD Y EXPERIENCIA para:
+    schema_desc = "\n".join(f'  "{k}": "{v}"' for k, v in ai_fields.items())
+
+    prompt = f"""Genera el contenido para un CERTIFICADO DE IDONEIDAD Y EXPERIENCIA.
 
 PERFIL REQUERIDO (del requerimiento técnico):
 - Objeto: {contract_data.get("objeto", "N/A")}
 - Perfil requerido: {contract_data.get("perfil_requerido", "N/A")}
 - Obligaciones: {", ".join(contract_data.get("obligaciones", [])) or "N/A"}
 
-DATOS DEL CONTRATISTA (hoja de vida):
+DATOS DEL CONTRATISTA:
 - Nombre: {contractor_data.get("first_name", "")} {contractor_data.get("last_name", "")}
 - Cédula: {contractor_data.get("cedula_number", "N/A")}
 - Profesión: {contractor_data.get("profession", "N/A")}
@@ -96,14 +107,16 @@ EXPERIENCIA LABORAL ACREDITADA:
 DATOS DE LA ENTIDAD:
 - Entidad: {contract_data.get("entidad_nombre", "N/A")}
 - Dependencia: {contract_data.get("dependencia", "N/A")}
-- Ordenador del Gasto: {contract_data.get("ordenador_nombre", "N/A")} - {contract_data.get("ordenador_cargo", "N/A")}
+
+INSTRUCCIONES:
+- Genera SOLO los campos solicitados en el JSON.
+- Sé conciso: cada campo debe llenar un espacio en el formato del documento, no generes textos extensos.
+- NO repitas datos que ya están en el formato (nombre, cédula, objeto, valor, plazo, etc.) — esos se insertan automáticamente.
 
 Responde ÚNICAMENTE con un objeto JSON con estas claves:
 {{
 {schema_desc}
-}}
-
-Cada valor debe ser un string con el texto completo y formal para esa sección."""
+}}"""
 
     if dossier_text:
         prompt += f"\n\nDOCUMENTOS DEL EXPEDIENTE DEL CONTRATISTA:{dossier_text}"

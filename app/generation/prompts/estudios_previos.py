@@ -5,32 +5,36 @@ from __future__ import annotations
 from typing import Any
 
 
+# AI-generated fields — data fields like objeto_contratar, valor_total, valor_mensual,
+# plazo_meses, dependencia, supervisor_nombre, supervisor_cargo come from contract data
+_AI_FIELDS: dict[str, str] = {
+    "descripcion_necesidad": "Descripción de la necesidad que la entidad pretende satisfacer (2-3 párrafos)",
+    "objeto_contratar": "Párrafo describiendo el objeto a contratar (1 párrafo)",
+    "obligaciones_contratista": "Obligaciones del contratista (lista numerada)",
+    "obligaciones_supervisor": "Obligaciones del supervisor (lista numerada)",
+    "fundamentos_juridicos": "Fundamentos jurídicos de la contratación (1-2 párrafos)",
+    "analisis_sector": "Análisis del sector económico relevante (1-2 párrafos)",
+    "justificacion_valor": "Justificación del valor estimado del contrato (1 párrafo)",
+    "forma_pago": "Descripción de la forma de pago (1 párrafo breve)",
+    "analisis_riesgos": "Análisis de riesgos previsibles (1-2 párrafos)",
+    "garantias": "Párrafo sobre garantías aplicables (1 párrafo breve)",
+}
+
+
 def get_system_prompt() -> str:
     return (
         "Eres un experto en contratación pública colombiana, especializado en "
-        "contratos de prestación de servicios profesionales y de apoyo a la gestión "
-        "bajo la modalidad de contratación directa (Ley 80 de 1993, Ley 1150 de 2007, "
-        "Decreto 1082 de 2015). Genera documentos de estudios previos completos, "
-        "formales y técnicamente rigurosos. Usa lenguaje jurídico colombiano.\n\n"
-        "IMPORTANTE: Tu respuesta debe ser ÚNICAMENTE un objeto JSON válido, sin markdown, "
-        "sin comentarios, sin texto adicional. Solo el JSON."
+        "contratos de prestación de servicios bajo contratación directa.\n\n"
+        "IMPORTANTE:\n"
+        "- Tu respuesta debe ser ÚNICAMENTE un objeto JSON válido.\n"
+        "- Sé conciso: cada campo llena un espacio específico en el formato del documento.\n"
+        "- NO generes textos extensos ni repitas datos que ya están en el formato.\n"
+        "- Usa lenguaje jurídico colombiano formal pero breve."
     )
 
 
 def get_template_schema() -> dict[str, str]:
-    """JSON keys that Claude must fill for the format template."""
-    return {
-        "descripcion_necesidad": "Descripción detallada de la necesidad que la entidad pretende satisfacer",
-        "objeto_contratar": "Párrafo describiendo el objeto a contratar",
-        "obligaciones_contratista": "Texto detallado de obligaciones del contratista (numeradas)",
-        "obligaciones_supervisor": "Texto detallado de obligaciones del supervisor",
-        "fundamentos_juridicos": "Párrafo(s) con los fundamentos jurídicos de la contratación",
-        "analisis_sector": "Párrafo(s) con análisis del sector económico relevante",
-        "justificacion_valor": "Justificación del valor estimado del contrato",
-        "forma_pago": "Descripción de la forma de pago",
-        "analisis_riesgos": "Análisis de riesgos previsibles del contrato",
-        "garantias": "Párrafo sobre garantías aplicables (si aplica para CPS)",
-    }
+    return _AI_FIELDS
 
 
 def _build_experience_summary(contractor_data: dict[str, Any]) -> str:
@@ -55,15 +59,22 @@ def build_prompt(
     contract_data: dict[str, Any],
     contractor_data: dict[str, Any],
     additional_context: str | None = None,
+    template_vars: list[str] | None = None,
 ) -> str:
     obligaciones = contract_data.get("obligaciones") or []
     obligaciones_text = "\n".join(f"- {o}" for o in obligaciones) if obligaciones else "N/A"
     experience_summary = _build_experience_summary(contractor_data)
 
-    schema = get_template_schema()
-    schema_desc = "\n".join(f'  "{k}": "{v}"' for k, v in schema.items())
+    # Determine which AI fields to request
+    ai_fields = _AI_FIELDS
+    if template_vars:
+        ai_fields = {k: v for k, v in _AI_FIELDS.items() if k in template_vars}
+        if not ai_fields:
+            ai_fields = _AI_FIELDS
 
-    prompt = f"""Genera los ESTUDIOS PREVIOS para el siguiente contrato de prestación de servicios:
+    schema_desc = "\n".join(f'  "{k}": "{v}"' for k, v in ai_fields.items())
+
+    prompt = f"""Genera el contenido para los ESTUDIOS PREVIOS de un contrato de prestación de servicios.
 
 DATOS DEL CONTRATO:
 - Entidad: {contract_data.get("entidad_nombre", "N/A")}
@@ -86,14 +97,17 @@ DATOS DEL CONTRATISTA:
 - Profesión: {contractor_data.get("profession", "N/A")}
 - {experience_summary}
 
-Usa la experiencia laboral del contratista para justificar que el perfil es adecuado para el objeto contractual.
+INSTRUCCIONES:
+- Genera SOLO los campos solicitados en el JSON.
+- Sé conciso: cada campo llena un espacio en el formato del documento.
+- NO repitas datos que ya están en el formato (valor, plazo, dependencia, supervisor, etc.) — esos se insertan automáticamente.
+- Para obligaciones_contratista, usa las obligaciones proporcionadas y agrégales formato numerado.
+- Para obligaciones_supervisor, genera obligaciones genéricas de supervisión.
 
 Responde ÚNICAMENTE con un objeto JSON con estas claves:
 {{
 {schema_desc}
-}}
-
-Cada valor debe ser un string con el texto completo y formal para esa sección."""
+}}"""
 
     if additional_context:
         prompt += f"\n\nCONTEXTO ADICIONAL:\n{additional_context}"
